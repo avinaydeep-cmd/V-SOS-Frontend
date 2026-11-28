@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #F7F5F0;
+  --surface: #FFFFFF;
+  --surface-secondary: #F0F1F3;
+  --primary: #D92732;
+  --primary-hover: #B8212B;
+  --primary-deep: #A91F29;
+  --text-primary: #222831;
+  --text-secondary: #68717D;
+  --border: #E5E7EB;
+  --silver-mist: #E9EDF1;
+  --success: #16845B;
+  --warning: #E9A23B;
+  --danger: #C62828;
+  color-scheme: light;
+}
+
+.dark {
+  --background: #11151B;
+  --surface: #1D232C;
+  --surface-secondary: #252D37;
+  --primary: #F0444F;
+  --primary-hover: #D92732;
+  --primary-deep: #A91F29;
+  --text-primary: #F5F6F8;
+  --text-secondary: #A9B0BA;
+  --border: #303844;
+  --silver-mist: #252D37;
+  --success: #35B982;
+  --warning: #F2B84B;
+  --danger: #FF626A;
+  color-scheme: dark;
+}
+
+html, body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--background);
+  color: var(--text-primary);
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@keyframes sos-ring {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes wheel-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-sos-ring {
+  animation: sos-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-sos-ring-delayed {
+  animation: sos-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) 1.1s infinite;
+}
+
+.animate-wheel-spin {
+  animation: wheel-spin 3.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sos-ring,
+  .animate-sos-ring-delayed,
+  .animate-wheel-spin {
+    animation: none;
+  }
+}
+
+/* Theme-aware slim scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
+}

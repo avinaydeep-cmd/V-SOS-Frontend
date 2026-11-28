@@ -1,0 +1,783 @@
+import React, { useState } from 'react';
+import {
+  BarChart,
+  Bar,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  Building2,
+  CheckCircle2,
+  ClipboardList,
+  CreditCard,
+  FileBarChart,
+  LayoutDashboard,
+  LogOut,
+  Plus,
+  Settings,
+  User,
+  Users,
+} from 'lucide-react';
+import { useAppState } from '../../context/AppStateContext';
+import { useTheme } from '../../context/ThemeContext';
+import { RequestedSpare } from '../../types/bikesos';
+import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
+import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
+
+type ManagerTab = 'overview' | 'jobs' | 'team' | 'branches' | 'profile';
+type ProfileSub = 'subscription' | 'reports' | 'settings';
+
+export const ManagerApp: React.FC = () => {
+  const {
+    demoMode,
+    outlets,
+    activeShowroomId,
+    setActiveShowroomId,
+    bookings,
+    assignSupervisorToBooking,
+    updateBookingStatus,
+    respondToBookingSpares,
+    supervisors,
+    provisionSupervisorAccount,
+    updateSupervisor,
+    history,
+    invoices,
+    updateOutletSubscription,
+    updateOutlet,
+    logout,
+  } = useAppState();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
+
+  const showrooms = outlets.filter((o) => o.type === 'showroom' && !o.isCallOnly);
+  const branch = showrooms.find((s) => s.id === activeShowroomId) || showrooms[0];
+
+  const [tab, setTab] = useState<ManagerTab>('overview');
+  const [profileSub, setProfileSub] = useState<ProfileSub>('subscription');
+  const [branchLogTab, setBranchLogTab] = useState<'branches' | 'customers' | 'history'>('branches');
+  const [billingCadence, setBillingCadence] = useState<'Monthly' | 'Yearly'>('Monthly');
+  const [newSupName, setNewSupName] = useState('');
+  const [newSupPhone, setNewSupPhone] = useState('+91 ');
+  const [newSupPassword, setNewSupPassword] = useState('');
+  const [supSaving, setSupSaving] = useState(false);
+  const [supFeedback, setSupFeedback] = useState<string | null>(null);
+  const [supError, setSupError] = useState<string | null>(null);
+
+  if (!branch) {
+    return (
+      <div className="min-h-screen bg-[var(--background)] flex items-center justify-center p-6">
+        <div className="max-w-sm w-full rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center space-y-4 shadow-sm">
+          <Building2 className="w-8 h-8 text-[var(--primary)] mx-auto" />
+          <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            No Showroom Branch Linked
+          </h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            No active showroom branch is assigned to this manager account yet.
+          </p>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="w-full h-11 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
+          >
+            Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const branchBookings = bookings.filter((b) => b.outletId === branch.id);
+  const pendingBookings = branchBookings.filter((b) => b.status === 'pending' || !b.supervisorId);
+  const activeJobs = branchBookings.filter((b) =>
+    ['not_started', 'inspection', 'in_progress', 'waiting_for_parts', 'waiting_for_approval', 'quality_check', 'ready'].includes(
+      b.status
+    )
+  );
+  const waitingParts = branchBookings.filter((b) => b.status === 'waiting_for_parts');
+  const waitingApproval = branchBookings.filter((b) => b.status === 'waiting_for_approval');
+  const completedJobs = branchBookings.filter((b) => b.status === 'completed');
+
+  const branchSupervisors = supervisors.filter((s) => s.branchId === branch.id);
+  const extraSups = Math.max(0, branchSupervisors.filter((s) => s.active).length - 1);
+  const monthlyBranchTotal = 4999 + extraSups * 500;
+  const yearlyBranchTotal = 50000 + extraSups * 6000;
+
+  const branchInvoices = invoices.filter((inv) => inv.outletId === branch.id);
+  const branchHistory = history.filter((h) => h.outletName === branch.name);
+
+  const handleSpareReply = (
+    bookingId: string,
+    spares: RequestedSpare[],
+    idx: number,
+    response: RequestedSpare['response']
+  ) => {
+    const next = spares.map((s, i) =>
+      i === idx
+        ? { ...s, response, expectedDate: response === 'ordered' ? '2 days' : undefined }
+        : s
+    );
+    respondToBookingSpares(bookingId, next);
+  };
+
+  const categoryChartData = [
+    { name: 'General', jobs: branchBookings.filter((b) => b.serviceType === 'General Service').length + 14 },
+    { name: 'Brakes', jobs: branchBookings.filter((b) => b.serviceType === 'Brake Inspection').length + 9 },
+    { name: 'Oil', jobs: 18 },
+    { name: 'Electrical', jobs: 7 },
+    { name: 'Chain', jobs: 11 },
+  ];
+
+  const navItems: MobileNavItem[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'jobs', label: 'Jobs', icon: ClipboardList, badge: pendingBookings.length || undefined },
+    { id: 'team', label: 'Team', icon: Users },
+    { id: 'branches', label: 'Branches', icon: Building2 },
+    { id: 'profile', label: 'Profile', icon: User },
+  ];
+
+  return (
+    <MobileAppShell
+      title={branch.name}
+      subtitle={`${branch.brand} Showroom · ${branch.area}`}
+      navItems={navItems}
+      activeTab={tab}
+      onTabChange={(t) => {
+        setTab(t as ManagerTab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }}
+    >
+      <div className="px-3.5 sm:px-5 py-4 space-y-5">
+        {/* Branch Context Selector (useful for multi-branch managers) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Building2 className="w-4 h-4 text-[var(--primary)] shrink-0" />
+            <select
+              value={branch.id}
+              onChange={(e) => setActiveShowroomId(e.target.value)}
+              className="flex-1 h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs font-bold text-[var(--text-primary)] truncate"
+            >
+              {showrooms.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.area})
+                </option>
+              ))}
+            </select>
+          </div>
+          <span className="font-mono-num text-xs font-bold text-[var(--success)] shrink-0">
+            ₹{monthlyBranchTotal.toLocaleString('en-IN')}/mo
+          </span>
+        </div>
+
+        {/* OVERVIEW TAB */}
+        {tab === 'overview' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {[
+                { label: 'Total Bookings', val: branchBookings.length },
+                { label: 'Pending Assign', val: pendingBookings.length },
+                { label: 'Active in Bay', val: activeJobs.length },
+                { label: 'Waiting Parts', val: waitingParts.length },
+                { label: 'Wait Approval', val: waitingApproval.length },
+                { label: 'Completed', val: completedJobs.length },
+              ].map((kpi) => (
+                <div
+                  key={kpi.label}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm"
+                >
+                  <div className="text-[11px] text-[var(--text-secondary)]">{kpi.label}</div>
+                  <div className="font-mono-num text-2xl font-bold text-[var(--text-primary)] mt-1">
+                    {kpi.val}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                  Pending Jobs Awaiting Supervisor
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setTab('jobs')}
+                  className="text-xs font-semibold text-[var(--primary)]"
+                >
+                  Manage All →
+                </button>
+              </div>
+              {pendingBookings.length === 0 ? (
+                <p className="text-xs text-[var(--text-secondary)] py-5 text-center">
+                  All bookings are currently assigned to supervisors.
+                </p>
+              ) : (
+                pendingBookings.map((bk) => (
+                  <div
+                    key={bk.id}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3.5 space-y-2.5"
+                  >
+                    <div>
+                      <div className="text-xs font-mono-num font-bold text-[var(--warning)]">
+                        {bk.id} · {bk.date} {bk.timeSlot}
+                      </div>
+                      <div className="font-bold text-sm text-[var(--text-primary)]">
+                        {bk.riderName} · {bk.vehicleLabel}
+                      </div>
+                      <div className="text-xs text-[var(--text-secondary)]">{bk.serviceType}</div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {branchSupervisors
+                        .filter((s) => s.active)
+                        .map((sup) => (
+                          <button
+                            key={sup.id}
+                            type="button"
+                            onClick={() => assignSupervisorToBooking(bk.id, sup.id)}
+                            className="rounded-xl bg-[var(--primary)] px-3 py-2 text-xs font-semibold text-white min-h-[38px]"
+                          >
+                            Assign {sup.name.split(' ')[0]}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2.5">
+              <h2 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                Live Workshop Bays ({activeJobs.length})
+              </h2>
+              {activeJobs.map((job) => (
+                <div
+                  key={job.id}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-xs flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 pr-2">
+                    <div className="font-bold text-[var(--text-primary)] truncate">
+                      {job.riderName} · {job.vehicleLabel.split('·')[0]}
+                    </div>
+                    <div className="text-[var(--text-secondary)] truncate">
+                      Sup: {job.supervisorName} · Mech: {job.mechanicName || 'Unassigned'}
+                    </div>
+                  </div>
+                  <span className="font-mono-num font-bold uppercase text-[var(--success)] shrink-0">
+                    {job.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* JOBS & SPARES Q&A TAB */}
+        {tab === 'jobs' && (
+          <div className="space-y-4">
+            {branchBookings.map((bk) => (
+              <div
+                key={bk.id}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm space-y-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-mono-num text-[var(--text-secondary)]">
+                      {bk.id} · {bk.date} at {bk.timeSlot} · {bk.riderPhoneMasked}
+                    </div>
+                    <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
+                      {bk.riderName} — {bk.vehicleLabel}
+                    </h3>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {bk.serviceType} · {bk.problemDescription}
+                    </p>
+                  </div>
+                  <span className="font-mono-num text-xs font-bold uppercase text-[var(--warning)]">
+                    {bk.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+
+                {bk.sparesRequested.length > 0 && (
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 space-y-2">
+                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                      Rider Spare Parts Stock Enquiry
+                    </div>
+                    {bk.sparesRequested.map((sp, i) => (
+                      <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-[var(--text-primary)] font-medium">{sp.partName}</span>
+                        <div className="flex gap-1.5">
+                          {(['in_stock', 'ordered', 'not_available'] as const).map((resp) => (
+                            <button
+                              key={resp}
+                              type="button"
+                              onClick={() => handleSpareReply(bk.id, bk.sparesRequested, i, resp)}
+                              className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold min-h-[34px] ${
+                                sp.response === resp
+                                  ? 'bg-[var(--success)] text-white'
+                                  : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              {resp === 'in_stock' ? 'In Stock' : resp === 'ordered' ? 'Order (2d)' : 'N/A'}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {branchSupervisors
+                      .filter((s) => s.active)
+                      .map((sup) => (
+                        <button
+                          key={sup.id}
+                          type="button"
+                          onClick={() => assignSupervisorToBooking(bk.id, sup.id)}
+                          className={`rounded-xl px-3 py-2 text-xs font-semibold min-h-[38px] ${
+                            bk.supervisorId === sup.id
+                              ? 'bg-[var(--success)] text-white'
+                              : 'bg-[var(--primary)] text-white'
+                          }`}
+                        >
+                          {sup.name} ({sup.assignedJobsCount})
+                        </button>
+                      ))}
+                  </div>
+
+                  {bk.status === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => updateBookingStatus(bk.id, 'declined')}
+                      className="rounded-xl border border-[var(--danger)]/45 px-3 py-2 text-xs font-semibold text-[var(--danger)] min-h-[38px]"
+                    >
+                      Decline
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* TEAM / SUPERVISORS TAB */}
+        {tab === 'team' && (
+          <div className="space-y-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newSupName.trim() || !newSupPhone.trim() || newSupPassword.length < 6) {
+                  setSupError('Enter full name, valid mobile number, and password (min 6 characters).');
+                  return;
+                }
+                setSupSaving(true);
+                setSupError(null);
+                setSupFeedback(null);
+                try {
+                  const phoneTrimmed = newSupPhone.trim();
+                  await provisionSupervisorAccount({
+                    branchId: branch.id,
+                    name: newSupName.trim(),
+                    countryCode: '+91',
+                    phone: phoneTrimmed,
+                    password: newSupPassword,
+                  });
+                  setSupFeedback(
+                    `Supervisor account created. They can now sign in on the login screen with ${phoneTrimmed} and their password.`
+                  );
+                  setNewSupName('');
+                  setNewSupPhone('+91 ');
+                  setNewSupPassword('');
+                } catch (err) {
+                  setSupError(err instanceof Error ? err.message : 'Unable to create supervisor account.');
+                } finally {
+                  setSupSaving(false);
+                }
+              }}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3 text-xs"
+            >
+              <div>
+                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                  Register &amp; Provision Supervisor Login
+                </h3>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  Supervisors sign in from the main login screen using the mobile number and password you set here.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <input
+                  type="text"
+                  required
+                  value={newSupName}
+                  onChange={(e) => setNewSupName(e.target.value)}
+                  placeholder="Supervisor Full Name"
+                  className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={newSupPhone}
+                  onChange={(e) => setNewSupPhone(e.target.value)}
+                  placeholder="+91 98490 22330"
+                  className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newSupPassword}
+                  onChange={(e) => setNewSupPassword(e.target.value)}
+                  placeholder="Initial Password (min 6 chars)"
+                  className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={supSaving}
+                  className="h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] font-bold text-white disabled:opacity-60"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{supSaving ? 'Creating...' : 'Create Supervisor (+₹500/mo)'}</span>
+                </button>
+              </div>
+              {supError && (
+                <div className="rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2 text-[var(--danger)] font-medium">
+                  {supError}
+                </div>
+              )}
+              {supFeedback && (
+                <div className="rounded-xl border border-[var(--success)]/30 bg-[var(--success)]/10 px-3 py-2 text-[var(--success)] font-medium flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{supFeedback}</span>
+                </div>
+              )}
+            </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {branchSupervisors.map((sup) => (
+                <div
+                  key={sup.id}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
+                        {sup.name}
+                      </h4>
+                      <p className="text-xs font-mono-num text-[var(--text-secondary)]">{sup.phone}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => updateSupervisor(sup.id, { active: !sup.active })}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold min-h-[36px] ${
+                        sup.active
+                          ? 'bg-[var(--success)]/12 text-[var(--success)]'
+                          : 'bg-[var(--danger)]/12 text-[var(--danger)]'
+                      }`}
+                    >
+                      {sup.active ? 'Active' : 'Inactive'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)] font-mono-num">
+                    <div>
+                      Assigned: <strong className="text-[var(--text-primary)]">{sup.assignedJobsCount}</strong>
+                    </div>
+                    <div>
+                      Completed: <strong className="text-[var(--text-primary)]">{sup.completedJobsCount}</strong>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* BRANCHES & CUSTOMER LOGS TAB */}
+        {tab === 'branches' && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
+              {[
+                { id: 'branches', label: 'Branches' },
+                { id: 'customers', label: 'Customers' },
+                { id: 'history', label: 'History' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setBranchLogTab(st.id as typeof branchLogTab)}
+                  className={`flex-1 rounded-xl py-2 text-xs font-semibold min-h-[40px] ${
+                    branchLogTab === st.id ? 'bg-[var(--primary)] text-white' : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
+            {branchLogTab === 'branches' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {showrooms.map((b) => (
+                  <div
+                    key={b.id}
+                    className={`rounded-2xl border p-4 shadow-sm space-y-2 bg-[var(--surface)] ${
+                      b.id === branch.id ? 'border-[var(--primary)]' : 'border-[var(--border)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[var(--warning)] font-bold">
+                        {b.brand} · {b.area}
+                      </span>
+                      <span className="font-mono-num font-bold text-[var(--success)]">ACTIVE</span>
+                    </div>
+                    <h3 className="font-display text-base font-bold text-[var(--text-primary)]">{b.name}</h3>
+                    <p className="text-xs text-[var(--text-secondary)]">{b.address}</p>
+                    <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-xs">
+                      <span className="font-mono-num text-[var(--text-primary)]">
+                        {b.capacityPerSlot}/slot · Extra Sups: {b.extraSupervisorsCount}
+                      </span>
+                      {demoMode && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveShowroomId(b.id)}
+                          className="text-[var(--primary)] font-bold"
+                        >
+                          {b.id === branch.id ? 'Active' : 'Switch'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(branchLogTab === 'customers' || branchLogTab === 'history') && (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-4 py-3">ID</th>
+                      <th className="px-4 py-3">Vehicle</th>
+                      <th className="px-4 py-3">Service</th>
+                      <th className="px-4 py-3">Status / Date</th>
+                      <th className="px-4 py-3 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {branchLogTab === 'customers'
+                      ? branchBookings.map((b) => (
+                          <tr key={b.id}>
+                            <td className="px-4 py-3 font-mono-num">{b.id}</td>
+                            <td className="px-4 py-3">
+                              <div className="font-semibold text-[var(--text-primary)]">{b.riderName}</div>
+                              <div className="text-[var(--text-secondary)]">{b.vehicleLabel}</div>
+                            </td>
+                            <td className="px-4 py-3 text-[var(--text-secondary)]">{b.serviceType}</td>
+                            <td className="px-4 py-3 font-mono-num text-[var(--success)] uppercase">
+                              {b.status.replace(/_/g, ' ')}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono-num font-bold">
+                              ₹{b.estimatedCost}
+                            </td>
+                          </tr>
+                        ))
+                      : branchHistory.map((h) => (
+                          <tr key={h.id}>
+                            <td className="px-4 py-3 font-mono-num">{h.invoiceId}</td>
+                            <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
+                              {h.vehicleLabel}
+                            </td>
+                            <td className="px-4 py-3 text-[var(--text-secondary)]">{h.serviceCategory}</td>
+                            <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)]">{h.date}</td>
+                            <td className="px-4 py-3 text-right font-mono-num font-bold text-[var(--success)]">
+                              ₹{h.cost}
+                            </td>
+                          </tr>
+                        ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* PROFILE TAB (Subscription, Reports, Settings, Theme, Logout) */}
+        {tab === 'profile' && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
+              {[
+                { id: 'subscription', label: 'Subscription', icon: CreditCard },
+                { id: 'reports', label: 'Reports', icon: FileBarChart },
+                { id: 'settings', label: 'Settings', icon: Settings },
+              ].map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setProfileSub(s.id as ProfileSub)}
+                  className={`flex-1 rounded-xl py-2 text-xs font-semibold min-h-[40px] ${
+                    profileSub === s.id
+                      ? 'bg-[var(--primary)] text-white'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            {profileSub === 'subscription' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2">
+                  {(['Monthly', 'Yearly'] as const).map((cad) => (
+                    <button
+                      key={cad}
+                      type="button"
+                      onClick={() => setBillingCadence(cad)}
+                      className={`flex-1 h-11 rounded-xl text-xs font-bold ${
+                        billingCadence === cad
+                          ? 'bg-[var(--primary)] text-white'
+                          : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {cad} Billing
+                    </button>
+                  ))}
+                </div>
+
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-3 text-xs">
+                  <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
+                    {branch.name} — Branch Plan Breakdown
+                  </h3>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-secondary)]">
+                      Showroom Plan (1 Manager + 1 Supervisor)
+                    </span>
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      {billingCadence === 'Monthly' ? '₹4,999 / mo' : '₹50,000 / yr'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-secondary)]">
+                      Extra Supervisors ({extraSups} × {billingCadence === 'Monthly' ? '₹500/mo' : '₹6,000/yr'})
+                    </span>
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      ₹{(extraSups * (billingCadence === 'Monthly' ? 500 : 6000)).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-3 border-t border-[var(--border)] text-base font-bold">
+                    <span>Branch Total</span>
+                    <span className="font-mono-num text-[var(--success)]">
+                      ₹{(billingCadence === 'Monthly' ? monthlyBranchTotal : yearlyBranchTotal).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateOutletSubscription(
+                        branch.id,
+                        billingCadence === 'Monthly' ? 'showroom_monthly_4999' : 'showroom_yearly_50000',
+                        billingCadence === 'Monthly' ? monthlyBranchTotal : yearlyBranchTotal,
+                        billingCadence
+                      )
+                    }
+                    className="w-full h-11 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
+                  >
+                    Activate {billingCadence} Plan
+                  </button>
+                </div>
+
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2 text-xs">
+                  <div className="font-bold text-[var(--text-primary)]">Branch Invoices</div>
+                  {branchInvoices.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="flex justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5"
+                    >
+                      <span>
+                        {inv.id} · {inv.planName}
+                      </span>
+                      <span className="font-mono-num font-bold text-[var(--success)]">
+                        ₹{inv.amount.toLocaleString('en-IN')} · {inv.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {profileSub === 'reports' && (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4">
+                <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
+                  Service Categories &amp; Monthly Volume
+                </h3>
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={categoryChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#303844' : '#E5E7EB'} />
+                      <XAxis dataKey="name" stroke={isDark ? '#A9B0BA' : '#68717D'} fontSize={12} />
+                      <YAxis stroke={isDark ? '#A9B0BA' : '#68717D'} fontSize={12} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: isDark ? '#1D232C' : '#FFFFFF',
+                          borderColor: isDark ? '#303844' : '#E5E7EB',
+                          color: isDark ? '#F5F6F8' : '#222831',
+                          fontSize: '12px',
+                          borderRadius: '12px',
+                        }}
+                      />
+                      <Bar dataKey="jobs" fill="#D92732" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            {profileSub === 'settings' && (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4 text-xs">
+                <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
+                  Branch Settings &amp; Appearance
+                </h3>
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                    Operating Hours
+                  </label>
+                  <input
+                    type="text"
+                    value={branch.operatingHours}
+                    onChange={(e) => updateOutlet(branch.id, { operatingHours: e.target.value })}
+                    className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                    Appointment Capacity Per Slot
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={branch.capacityPerSlot}
+                    onChange={(e) =>
+                      updateOutlet(branch.id, { capacityPerSlot: Number(e.target.value) || 2 })
+                    }
+                    className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
+                  />
+                </div>
+                <div className="pt-2 border-t border-[var(--border)] space-y-2">
+                  <div className="font-semibold text-[var(--text-primary)]">App Theme</div>
+                  <ThemeSwitcherControl />
+                </div>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger)]/10 font-bold text-[var(--danger)]"
+                >
+                  <LogOut className="w-4 h-4" /> Sign Out
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </MobileAppShell>
+  );
+};

@@ -1,0 +1,456 @@
+import React, { useState } from 'react';
+import {
+  BellRing,
+  Bike,
+  Check,
+  Download,
+  FileText,
+  Plus,
+  Trash2,
+  Wrench,
+} from 'lucide-react';
+import { useAppState } from '../../context/AppStateContext';
+import { BRAND_MODELS, IMAGES } from '../../data/seedData';
+import { Vehicle } from '../../types/bikesos';
+
+export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = ({
+  onBookService,
+}) => {
+  const {
+    vehicles,
+    selectedVehicleId,
+    setSelectedVehicleId,
+    addVehicle,
+    updateVehicle,
+    deleteVehicle,
+    setPrimaryVehicle,
+    history,
+  } = useAppState();
+
+  const [tab, setTab] = useState<'history' | 'vehicles' | 'reminders'>('history');
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [brand, setBrand] = useState('Honda');
+  const [model, setModel] = useState('Shine 125');
+  const [regNumber, setRegNumber] = useState('TS09 MN 2045');
+  const [year, setYear] = useState(2024);
+  const [odometer, setOdometer] = useState(4200);
+  const [invoicePreview, setInvoicePreview] = useState<string | null>(null);
+
+  const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
+  const vehicleHistory = selectedVehicle ? history.filter((h) => h.vehicleId === selectedVehicle.id) : [];
+
+  const handleAddVehicle = (e: React.FormEvent) => {
+    e.preventDefault();
+    const meta = BRAND_MODELS[brand]?.find((m) => m.name === model);
+    const category = meta?.category || 'sport';
+    const nextDate = new Date();
+    nextDate.setDate(nextDate.getDate() + 90);
+
+    addVehicle({
+      brand,
+      model,
+      category,
+      regNumber: regNumber.toUpperCase(),
+      year,
+      odometer,
+      lastServiceDate: new Date().toISOString().slice(0, 10),
+      lastServiceOdo: odometer,
+      nextServiceDueDate: nextDate.toISOString().slice(0, 10),
+      nextServiceDueOdo: odometer + 3000,
+      reminderDaysInterval: 90,
+      reminderKmInterval: 3000,
+      isPrimary: false,
+      imageUrl: category === 'scooter' || category === 'ev' ? IMAGES.scooter : category === 'cruiser' ? IMAGES.cruiser : IMAGES.sport,
+    });
+    setShowAddForm(false);
+  };
+
+  const downloadInvoiceText = (rec: typeof history[number]) => {
+    const content = `BIKE SOS DIGITAL INVOICE\nInvoice ID: ${rec.invoiceId}\nDate: ${rec.date}\nOutlet: ${rec.outletName}\nVehicle: ${rec.vehicleLabel}\nCategory: ${rec.serviceCategory}\nParts: ${rec.partsReplaced.join(', ') || 'None'}\nLabour: ${rec.labourDetails}\nTotal Paid to Outlet: ₹${rec.cost}\nBIKE SOS Commission: ₹0`;
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${rec.invoiceId}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setInvoicePreview(rec.invoiceId);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Vehicle Selector Strip */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {vehicles.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            onClick={() => setSelectedVehicleId(v.id)}
+            className={`rounded-xl border px-3.5 py-2 text-xs font-semibold whitespace-nowrap min-h-[40px] transition-colors ${
+              v.id === selectedVehicle?.id
+                ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
+            }`}
+          >
+            {v.brand} {v.model} ({v.regNumber})
+          </button>
+        ))}
+      </div>
+
+      {/* Sub-Tabs */}
+      <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
+        {[
+          { id: 'history', label: 'History' },
+          { id: 'reminders', label: 'Reminders' },
+          { id: 'vehicles', label: `Vehicles (${vehicles.length})` },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id as typeof tab)}
+            className={`flex-1 rounded-xl py-2 text-xs font-semibold whitespace-nowrap min-h-[40px] ${
+              tab === t.id
+                ? 'bg-[var(--primary)] text-white'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* SERVICE HISTORY TAB */}
+      {tab === 'history' && (
+        <div className="space-y-3">
+          {invoicePreview && (
+            <div className="rounded-xl border border-[var(--success)]/35 bg-[var(--success)]/12 px-4 py-2.5 text-xs font-medium text-[var(--success)]">
+              Downloaded digital invoice {invoicePreview}.
+            </div>
+          )}
+
+          {vehicleHistory.length === 0 ? (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-10 text-center space-y-3 shadow-sm">
+              <Wrench className="w-8 h-8 text-[var(--text-secondary)] mx-auto" />
+              <div className="font-display text-base font-bold text-[var(--text-primary)]">
+                {selectedVehicle
+                  ? `No service records for ${selectedVehicle.brand} ${selectedVehicle.model} yet`
+                  : 'Add a two-wheeler under Vehicles to track service records'}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedVehicle) onBookService();
+                  else {
+                    setTab('vehicles');
+                    setShowAddForm(true);
+                  }
+                }}
+                className="rounded-xl bg-[var(--primary)] px-5 py-2.5 text-xs font-semibold text-white min-h-[42px]"
+              >
+                {selectedVehicle ? 'Book First Service' : '+ Add Vehicle'}
+              </button>
+            </div>
+          ) : (
+            vehicleHistory.map((rec) => (
+              <div
+                key={rec.id}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                      <span className="font-mono-num font-semibold text-[var(--text-primary)]">{rec.date}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-num">{rec.odometer.toLocaleString('en-IN')} km</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="uppercase">{rec.source}</span>
+                    </div>
+                    <h4 className="font-display text-base font-bold text-[var(--text-primary)] mt-0.5">
+                      {rec.serviceCategory} — {rec.outletName}
+                    </h4>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                      ₹{rec.cost.toLocaleString('en-IN')}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] font-mono-num">
+                      {rec.invoiceId}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-[var(--border)] pt-3">
+                  <div>
+                    <span className="text-[var(--text-secondary)]">Parts Replaced:</span>{' '}
+                    <span className="text-[var(--text-primary)] font-medium">
+                      {rec.partsReplaced.length ? rec.partsReplaced.join(', ') : 'Inspection / Labour only'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[var(--text-secondary)]">Technician Notes:</span>{' '}
+                    <span className="text-[var(--text-primary)]">{rec.technicianNotes}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2">
+                  <span className="text-xs text-[var(--text-secondary)] flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5" /> {rec.labourDetails}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => downloadInvoiceText(rec)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] shrink-0 min-h-[38px]"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Invoice</span>
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* REMINDERS TAB */}
+      {tab === 'reminders' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {vehicles.map((v: Vehicle) => {
+            const kmLeft = v.nextServiceDueOdo - v.odometer;
+            const isDueSoon = kmLeft <= 300;
+            return (
+              <div
+                key={v.id}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-4"
+              >
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
+                      {v.brand} {v.model}
+                    </h4>
+                    <p className="text-xs text-[var(--text-secondary)] font-mono-num">
+                      {v.regNumber} · {v.odometer.toLocaleString('en-IN')} km
+                    </p>
+                  </div>
+                  <span
+                    className={`text-xs font-bold ${
+                      isDueSoon ? 'text-[var(--warning)]' : 'text-[var(--success)]'
+                    }`}
+                  >
+                    {isDueSoon ? 'Service Due Soon' : 'On Schedule'}
+                  </span>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 space-y-2 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-secondary)]">Next Due Date</span>
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      {v.nextServiceDueDate}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-secondary)]">Next Due Odometer</span>
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      {v.nextServiceDueOdo.toLocaleString('en-IN')} km
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-secondary)]">Remaining Distance</span>
+                    <span className="font-mono-num font-bold text-[var(--primary)]">
+                      {Math.max(0, kmLeft)} km
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                      Day Interval
+                    </label>
+                    <input
+                      type="number"
+                      value={v.reminderDaysInterval}
+                      onChange={(e) =>
+                        updateVehicle(v.id, { reminderDaysInterval: Number(e.target.value) || 90 })
+                      }
+                      className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 font-mono-num text-[var(--text-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                      KM Interval
+                    </label>
+                    <input
+                      type="number"
+                      value={v.reminderKmInterval}
+                      onChange={(e) => {
+                        const val = Number(e.target.value) || 3000;
+                        updateVehicle(v.id, {
+                          reminderKmInterval: val,
+                          nextServiceDueOdo: v.lastServiceOdo + val,
+                        });
+                      }}
+                      className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 font-mono-num text-[var(--text-primary)]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onBookService}
+                  className="w-full h-11 flex items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
+                >
+                  <BellRing className="w-4 h-4" />
+                  <span>Book Maintenance Now</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* VEHICLES TAB */}
+      {tab === 'vehicles' && (
+        <div className="space-y-4">
+          <div className="flex justify-between items-center">
+            <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
+              Garage Fleet ({vehicles.length})
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowAddForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-white min-h-[42px]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Vehicle</span>
+            </button>
+          </div>
+
+          {showAddForm && (
+            <form
+              onSubmit={handleAddVehicle}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs"
+            >
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">Brand</label>
+                <select
+                  value={brand}
+                  onChange={(e) => {
+                    setBrand(e.target.value);
+                    setModel(BRAND_MODELS[e.target.value][0].name);
+                  }}
+                  className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                >
+                  {Object.keys(BRAND_MODELS).map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">Model</label>
+                <select
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                >
+                  {(BRAND_MODELS[brand] || []).map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                  Registration No.
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={regNumber}
+                  onChange={(e) => setRegNumber(e.target.value)}
+                  className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">Year</label>
+                <input
+                  type="number"
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-[var(--text-secondary)] font-medium mb-1">Odometer (km)</label>
+                <input
+                  type="number"
+                  value={odometer}
+                  onChange={(e) => setOdometer(Number(e.target.value))}
+                  className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
+                />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  className="w-full h-11 rounded-xl bg-[var(--success)] text-xs font-bold text-white"
+                >
+                  Save Vehicle
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {vehicles.map((v) => (
+              <div
+                key={v.id}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
+                    <Bike className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-sm font-bold text-[var(--text-primary)] truncate">
+                      {v.brand} {v.model}
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] font-mono-num truncate">
+                      {v.regNumber} · {v.year} · {v.odometer.toLocaleString('en-IN')} km
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {v.isPrimary ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--success)]">
+                      <Check className="w-4 h-4" /> Primary
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setPrimaryVehicle(v.id)}
+                      className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] min-h-[38px]"
+                    >
+                      Set Primary
+                    </button>
+                  )}
+                  {vehicles.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => deleteVehicle(v.id)}
+                      aria-label="Delete vehicle"
+                      className="h-9 w-9 flex items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--danger)]"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

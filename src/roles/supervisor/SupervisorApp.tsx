@@ -1,0 +1,614 @@
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  LayoutDashboard,
+  LogOut,
+  Plus,
+  User,
+  Users,
+  Wrench,
+} from 'lucide-react';
+import { useAppState } from '../../context/AppStateContext';
+import { SERVICE_TYPES } from '../../data/seedData';
+import { BookingStatus } from '../../types/bikesos';
+import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
+import { BottomSheet } from '../../components/mobile/BottomSheet';
+import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
+
+type SupTab = 'dashboard' | 'my_jobs' | 'mechanics' | 'walk_ins' | 'profile';
+
+const STATUS_FLOW: { status: BookingStatus; label: string }[] = [
+  { status: 'not_started', label: 'Not Started' },
+  { status: 'inspection', label: 'Inspection' },
+  { status: 'in_progress', label: 'In Progress' },
+  { status: 'waiting_for_parts', label: 'Wait Parts' },
+  { status: 'waiting_for_approval', label: 'Wait Approval' },
+  { status: 'quality_check', label: 'Quality Check' },
+  { status: 'ready', label: 'Ready' },
+  { status: 'completed', label: 'Completed' },
+];
+
+export const SupervisorApp: React.FC = () => {
+  const {
+    demoMode,
+    supervisors,
+    activeSupervisorId,
+    setActiveSupervisorId,
+    outlets,
+    bookings,
+    mechanics,
+    addMechanic,
+    updateMechanic,
+    assignMechanicToBooking,
+    updateBookingStatus,
+    requestAdditionalWorkApproval,
+    createBooking,
+    addNotification,
+    logout,
+  } = useAppState();
+
+  const supervisor = supervisors.find((s) => s.id === activeSupervisorId) || supervisors[0];
+  const branch = outlets.find((o) => o.id === supervisor?.branchId) || outlets[0];
+  const teamMechanics = branch ? mechanics.filter((m) => m.outletId === branch.id) : [];
+
+  const [tab, setTab] = useState<SupTab>('dashboard');
+  const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
+  const [approvalJobId, setApprovalJobId] = useState<string | null>(null);
+  const [approvalDesc, setApprovalDesc] = useState('');
+  const [approvalCost, setApprovalCost] = useState(650);
+
+  const [walkCustomer, setWalkCustomer] = useState('');
+  const [walkBike, setWalkBike] = useState('Honda Activa 6G · TS09 XY 1122');
+  const [walkService, setWalkService] = useState(SERVICE_TYPES[0]);
+  const [walkMech, setWalkMech] = useState(teamMechanics[0]?.id || '');
+  const [walkDone, setWalkDone] = useState(false);
+
+  const [newMechName, setNewMechName] = useState('');
+  const [newMechSkill, setNewMechSkill] = useState('General Service');
+
+  if (!supervisor || !branch) {
+    return (
+      <div className="min-h-screen bg-[var(--background)] flex items-center justify-center p-6">
+        <div className="max-w-sm w-full rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center space-y-4 shadow-sm">
+          <ClipboardCheck className="w-8 h-8 text-[var(--primary)] mx-auto" />
+          <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            No Supervisor Assignment
+          </h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            No showroom supervisor bay is assigned to this account yet.
+          </p>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="w-full h-11 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
+          >
+            Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const myJobs = bookings.filter(
+    (b) => b.supervisorId === supervisor.id && b.status !== 'completed' && b.status !== 'declined'
+  );
+  const completedJobs = bookings.filter(
+    (b) => b.supervisorId === supervisor.id && b.status === 'completed'
+  );
+
+  const handleWalkIn = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!walkCustomer.trim()) return;
+    createBooking({
+      outletId: branch.id,
+      serviceType: walkService,
+      problemDescription: 'Walk-in showroom bay intake',
+      date: new Date().toISOString().slice(0, 10),
+      timeSlot: 'Walk-In',
+      sparesRequested: [],
+      estimatedCost: 850,
+      isWalkIn: true,
+      riderName: walkCustomer.trim(),
+      vehicleLabel: walkBike,
+      mechanicId: walkMech || teamMechanics[0]?.id,
+    });
+    setWalkCustomer('');
+    setWalkDone(true);
+  };
+
+  const navItems: MobileNavItem[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'my_jobs', label: 'My Jobs', icon: ClipboardCheck, badge: myJobs.length || undefined },
+    { id: 'mechanics', label: 'Mechanics', icon: Users },
+    { id: 'walk_ins', label: 'Walk-ins', icon: Wrench },
+    { id: 'profile', label: 'Profile', icon: User },
+  ];
+
+  return (
+    <MobileAppShell
+      title={supervisor.name}
+      subtitle={`Supervisor · ${branch.name}`}
+      navItems={navItems}
+      activeTab={tab}
+      onTabChange={(t) => {
+        setTab(t as SupTab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }}
+    >
+      <div className="px-3.5 sm:px-5 py-4 space-y-5">
+        {/* DASHBOARD TAB */}
+        {tab === 'dashboard' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                { label: 'Active Jobs', value: myJobs.length, accent: 'text-[var(--primary)]' },
+                {
+                  label: 'Free Mechanics',
+                  value: teamMechanics.filter((m) => m.status === 'available').length,
+                  accent: 'text-[var(--success)]',
+                },
+                {
+                  label: 'Waiting Approval',
+                  value: myJobs.filter((j) => j.status === 'waiting_for_approval').length,
+                  accent: 'text-[var(--warning)]',
+                },
+                { label: 'Completed', value: completedJobs.length, accent: 'text-[var(--text-primary)]' },
+              ].map((k) => (
+                <div
+                  key={k.label}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm"
+                >
+                  <div className="text-xs text-[var(--text-secondary)]">{k.label}</div>
+                  <div className={`font-mono-num text-2xl font-bold mt-1 ${k.accent}`}>{k.value}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                  Assigned Workshop Bays
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setTab('my_jobs')}
+                  className="text-xs font-semibold text-[var(--primary)]"
+                >
+                  Open All ({myJobs.length}) →
+                </button>
+              </div>
+              {myJobs.length === 0 ? (
+                <p className="text-xs text-[var(--text-secondary)] py-4 text-center">
+                  No active jobs assigned right now. Intake a walk-in or receive a job from your Manager.
+                </p>
+              ) : (
+                myJobs.slice(0, 3).map((job) => (
+                  <button
+                    key={job.id}
+                    type="button"
+                    onClick={() => setTab('my_jobs')}
+                    className="w-full flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-left"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                        {job.riderName} · {job.vehicleLabel}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                        {job.mechanicName ? `Mechanic: ${job.mechanicName}` : 'Unassigned'} · {job.serviceType}
+                      </div>
+                    </div>
+                    <span className="font-mono-num text-[11px] font-bold uppercase text-[var(--warning)] shrink-0">
+                      {job.status.replace(/_/g, ' ')}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* MY JOBS TAB */}
+        {tab === 'my_jobs' && (
+          <div className="space-y-4">
+            {myJobs.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-10 text-center text-xs text-[var(--text-secondary)] shadow-sm">
+                No pending jobs assigned to {supervisor.name} right now.
+              </div>
+            ) : (
+              myJobs.map((job) => (
+                <div
+                  key={job.id}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm space-y-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-mono-num text-[var(--text-secondary)]">
+                        {job.id} · {job.date} {job.timeSlot} {job.isWalkIn ? '· WALK-IN' : ''}
+                      </div>
+                      <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                        {job.riderName} — {job.vehicleLabel}
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        {job.serviceType} · {job.problemDescription}
+                      </p>
+                    </div>
+                    <span className="font-mono-num text-xs font-bold uppercase text-[var(--warning)]">
+                      {job.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+
+                  {/* Mechanic 1-tap assignment */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      Assign to Mechanic (No mechanic login required)
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {teamMechanics.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => assignMechanicToBooking(job.id, m.id)}
+                          className={`rounded-xl border px-3.5 py-2 text-xs font-semibold min-h-[40px] transition-colors ${
+                            job.mechanicId === m.id
+                              ? 'border-[var(--success)] bg-[var(--success)] text-white'
+                              : 'border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {m.name} · {m.activeJobsCount > 0 ? `${m.activeJobsCount} active` : 'Free'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Job Status Workflow */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      Workshop Status
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {STATUS_FLOW.map((sf) => (
+                        <button
+                          key={sf.status}
+                          type="button"
+                          onClick={() =>
+                            updateBookingStatus(
+                              job.id,
+                              sf.status,
+                              notesDraft[job.id] ?? job.technicianNotes
+                            )
+                          }
+                          className={`rounded-xl px-3 py-1.5 text-xs font-medium min-h-[36px] ${
+                            job.status === sf.status
+                              ? 'bg-[var(--primary)] text-white font-semibold'
+                              : 'border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {sf.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-2 border-t border-[var(--border)]">
+                    <input
+                      type="text"
+                      value={notesDraft[job.id] ?? job.technicianNotes ?? ''}
+                      onChange={(e) => setNotesDraft({ ...notesDraft, [job.id]: e.target.value })}
+                      placeholder="Repair notes, parts used, findings..."
+                      className="md:col-span-6 h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs text-[var(--text-primary)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateBookingStatus(job.id, job.status, notesDraft[job.id] ?? job.technicianNotes)
+                      }
+                      className="md:col-span-2 h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      Save Notes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setApprovalJobId(job.id)}
+                      className="md:col-span-2 h-11 rounded-xl border border-[var(--warning)]/45 bg-[var(--warning)]/12 text-xs font-semibold text-[var(--warning)]"
+                    >
+                      Ask Approval
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addNotification({
+                          targetRole: 'manager',
+                          title: `Supervisor Update (${job.id})`,
+                          message: `${supervisor.name} updated ${job.id} (${job.status.replace(/_/g, ' ')}).`,
+                          type: 'booking',
+                        })
+                      }
+                      className="md:col-span-2 h-11 rounded-xl border border-[var(--success)]/45 bg-[var(--success)]/12 text-xs font-semibold text-[var(--success)]"
+                    >
+                      Notify Mgr
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* MECHANICS TAB */}
+        {tab === 'mechanics' && (
+          <div className="space-y-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newMechName.trim()) return;
+                addMechanic({
+                  outletId: branch.id,
+                  supervisorId: supervisor.id,
+                  name: newMechName.trim(),
+                  phone: '+91 97012 88000',
+                  skill: newMechSkill,
+                  status: 'available',
+                });
+                setNewMechName('');
+              }}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm flex flex-col sm:flex-row gap-3 text-xs"
+            >
+              <input
+                type="text"
+                required
+                value={newMechName}
+                onChange={(e) => setNewMechName(e.target.value)}
+                placeholder="Add mechanic name (e.g. Karthik)"
+                className="flex-1 h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+              />
+              <input
+                type="text"
+                value={newMechSkill}
+                onChange={(e) => setNewMechSkill(e.target.value)}
+                placeholder="Skill"
+                className="flex-1 h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+              />
+              <button
+                type="submit"
+                className="h-11 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--primary)] px-4 font-bold text-white"
+              >
+                <Plus className="w-4 h-4" /> Add Mechanic
+              </button>
+            </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {teamMechanics.map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <input
+                      type="text"
+                      value={m.name}
+                      onChange={(e) => updateMechanic(m.id, { name: e.target.value })}
+                      className="bg-transparent font-display text-base font-bold text-[var(--text-primary)] focus:outline-none border-b border-transparent focus:border-[var(--primary)]"
+                    />
+                    <span
+                      className={`text-xs font-bold ${
+                        m.status === 'available' ? 'text-[var(--success)]' : 'text-[var(--warning)]'
+                      }`}
+                    >
+                      {m.status.toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="text-xs text-[var(--text-secondary)]">{m.skill}</div>
+                  <div className="text-xs font-mono-num text-[var(--text-secondary)]">
+                    Active: {m.activeJobsCount} · Completed: {m.completedJobsCount}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* WALK-IN TAB */}
+        {tab === 'walk_ins' && (
+          <form
+            onSubmit={handleWalkIn}
+            className="max-w-xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4 text-xs"
+          >
+            <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
+              Create Showroom Walk-In Job
+            </h3>
+            <input
+              type="text"
+              required
+              value={walkCustomer}
+              onChange={(e) => setWalkCustomer(e.target.value)}
+              placeholder="Customer Name"
+              className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+            />
+            <input
+              type="text"
+              required
+              value={walkBike}
+              onChange={(e) => setWalkBike(e.target.value)}
+              placeholder="Vehicle Model & Reg No"
+              className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                value={walkService}
+                onChange={(e) => setWalkService(e.target.value)}
+                className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+              >
+                {SERVICE_TYPES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={walkMech}
+                onChange={(e) => setWalkMech(e.target.value)}
+                className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+              >
+                {teamMechanics.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="submit" className="w-full h-12 rounded-xl bg-[var(--primary)] font-bold text-white">
+              Create Walk-In Job &amp; Assign Mechanic
+            </button>
+            {walkDone && (
+              <div className="rounded-xl bg-[var(--success)]/12 border border-[var(--success)]/35 p-3 text-[var(--success)] font-medium flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" /> Walk-in job added to My Jobs &amp; branch reports!
+              </div>
+            )}
+          </form>
+        )}
+
+        {/* PROFILE & HISTORY TAB */}
+        {tab === 'profile' && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4 text-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                    {supervisor.name}
+                  </h3>
+                  <p className="text-[var(--text-secondary)]">
+                    {branch.name} · {supervisor.phone}
+                  </p>
+                </div>
+                <span className="font-mono-num font-bold text-[var(--success)]">
+                  {supervisor.completedJobsCount} Done
+                </span>
+              </div>
+
+              {demoMode && (
+                <div>
+                  <label className="block text-[var(--text-secondary)] font-medium mb-1">
+                    Preview Supervisor Profile
+                  </label>
+                  <select
+                    value={supervisor.id}
+                    onChange={(e) => setActiveSupervisorId(e.target.value)}
+                    className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 font-semibold text-[var(--text-primary)]"
+                  >
+                    {supervisors.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.branchId})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-[var(--border)] space-y-2">
+                <div className="font-semibold text-[var(--text-primary)]">App Theme</div>
+                <ThemeSwitcherControl />
+              </div>
+
+              <button
+                type="button"
+                onClick={logout}
+                className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger)]/10 font-bold text-[var(--danger)]"
+              >
+                <LogOut className="w-4 h-4" /> Sign Out
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2.5">
+              <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                Completed Job History ({completedJobs.length})
+              </h4>
+              {completedJobs.length === 0 ? (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Completed jobs by your team will appear here.
+                </p>
+              ) : (
+                completedJobs.map((j) => (
+                  <div
+                    key={j.id}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 flex justify-between text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        {j.id} · {j.riderName} ({j.vehicleLabel})
+                      </div>
+                      <div className="text-[var(--text-secondary)]">
+                        Mechanic: {j.mechanicName} · {j.technicianNotes}
+                      </div>
+                    </div>
+                    <span className="font-mono-num font-bold text-[var(--success)]">DONE</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Additional Customer Work Approval Bottom Sheet */}
+      <BottomSheet
+        open={Boolean(approvalJobId)}
+        onClose={() => setApprovalJobId(null)}
+        title={`Request Customer Approval`}
+        subtitle={approvalJobId || undefined}
+      >
+        {approvalJobId && (
+          <div className="space-y-4 text-xs">
+            <div>
+              <label className="block font-medium text-[var(--text-secondary)] mb-1">
+                Additional Work Description
+              </label>
+              <input
+                type="text"
+                value={approvalDesc}
+                onChange={(e) => setApprovalDesc(e.target.value)}
+                placeholder="e.g. Replace worn clutch shoe & belt assembly"
+                className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[var(--text-secondary)] mb-1">
+                Additional Estimate (₹)
+              </label>
+              <input
+                type="number"
+                value={approvalCost}
+                onChange={(e) => setApprovalCost(Number(e.target.value))}
+                className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setApprovalJobId(null)}
+                className="flex-1 h-11 rounded-xl border border-[var(--border)] font-semibold text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  requestAdditionalWorkApproval(
+                    approvalJobId,
+                    approvalDesc || 'Additional wear-and-tear part replacement',
+                    approvalCost
+                  );
+                  setApprovalJobId(null);
+                  setApprovalDesc('');
+                }}
+                className="flex-1 h-11 rounded-xl bg-[var(--primary)] font-bold text-white"
+              >
+                Send to Rider App
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+    </MobileAppShell>
+  );
+};

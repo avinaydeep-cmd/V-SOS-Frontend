@@ -1,0 +1,966 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bot,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  CreditCard,
+  History,
+  LayoutDashboard,
+  LogOut,
+  MapPin,
+  Megaphone,
+  MoreHorizontal,
+  Plus,
+  Receipt,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  ShoppingBag,
+  Users,
+  Wrench,
+} from 'lucide-react';
+import { useAppState } from '../../context/AppStateContext';
+import { RefundStatus } from '../../types/bikesos';
+import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
+import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
+import { HyderabadMap } from '../../components/maps/HyderabadMap';
+import { AdminAIIntelligence, AdminOverviewCharts } from './AdminAIAndCharts';
+
+type AdminPrimaryTab = 'dashboard' | 'sos_ops' | 'partners' | 'bookings' | 'more';
+type AdminSubView =
+  | 'menu'
+  | 'riders'
+  | 'garages'
+  | 'showrooms'
+  | 'branches'
+  | 'subscriptions'
+  | 'refunds'
+  | 'complaints'
+  | 'marketplace'
+  | 'reports'
+  | 'team'
+  | 'audit'
+  | 'settings';
+
+export const AdminApp: React.FC = () => {
+  const {
+    outlets,
+    verifyOutlet,
+    toggleCallOnlyOutlet,
+    sosRequests,
+    refunds,
+    updateRefundStatus,
+    complaints,
+    updateComplaintStatus,
+    marketplaceVehicles,
+    moderateMarketplaceVehicle,
+    bookings,
+    invoices,
+    adminTeam,
+    provisionAdminStaff,
+    auditLogs,
+    sparesCatalog,
+    riderProfile,
+    vehicles,
+    addNotification,
+    logout,
+  } = useAppState();
+
+  const [tab, setTab] = useState<AdminPrimaryTab>('dashboard');
+  const [partnerSub, setPartnerSub] = useState<'garages' | 'showrooms'>('garages');
+  const [moreView, setMoreView] = useState<AdminSubView>('menu');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [promoMsg, setPromoMsg] = useState('');
+  const [promoSent, setPromoSent] = useState(false);
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminPhone, setNewAdminPhone] = useState('+91 ');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState('Operations Admin');
+  const [adminStaffSaving, setAdminStaffSaving] = useState(false);
+  const [adminStaffMsg, setAdminStaffMsg] = useState<string | null>(null);
+  const [adminStaffError, setAdminStaffError] = useState<string | null>(null);
+
+  const garages = outlets.filter((o) => o.type === 'garage');
+  const activeSOSGarages = garages.filter((g) => g.sosEnabled && g.verificationStatus === 'approved');
+  const pendingGarages = garages.filter((g) => g.verificationStatus === 'pending');
+  const showrooms = outlets.filter((o) => o.type === 'showroom');
+  const subscribedShowrooms = showrooms.filter((s) => !s.isCallOnly);
+  const callOnlyShowrooms = showrooms.filter((s) => s.isCallOnly);
+  const failedSOS = sosRequests.filter((s) => ['failed_no_garage', 'unable_to_service'].includes(s.status));
+  const acceptedSOS = sosRequests.filter((s) => !['failed_no_garage', 'cancelled'].includes(s.status));
+
+  const pendingRefundsCount = refunds.filter((r) => r.status !== 'refunded').length;
+  const openComplaintsCount = complaints.filter((c) => c.status !== 'resolved').length;
+
+  const monthlySubRevenue =
+    subscribedShowrooms.reduce((sum, s) => sum + 4999 + s.extraSupervisorsCount * 500, 0) +
+    garages
+      .filter((g) => g.verificationStatus === 'approved')
+      .reduce((sum, g) => sum + (g.subscriptionPlan === 'garage_monthly_499' ? 499 : 49), 0);
+
+  const navItems: MobileNavItem[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'sos_ops', label: 'SOS', icon: MapPin, badge: failedSOS.length || undefined },
+    { id: 'partners', label: 'Partners', icon: Wrench, badge: pendingGarages.length || undefined },
+    { id: 'bookings', label: 'Bookings', icon: Calendar },
+    { id: 'more', label: 'More', icon: MoreHorizontal, badge: pendingRefundsCount + openComplaintsCount || undefined },
+  ];
+
+  const renderGaragesSection = () => (
+    <div className="space-y-3">
+      <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+        Garage Verification &amp; Quality Oversight
+      </h2>
+      {garages.map((g) => (
+        <div
+          key={g.id}
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold text-[var(--text-primary)] text-sm">{g.name}</span>
+              <span className="text-[var(--text-secondary)]">
+                · {g.area} · Owner: {g.ownerName}
+              </span>
+              {g.qualityFlagged && (
+                <span className="text-[var(--danger)] font-bold flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5" /> Flagged ({g.complaintsCount})
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-[var(--text-secondary)] font-mono-num">
+              Status:{' '}
+              <strong
+                className={
+                  g.verificationStatus === 'approved' ? 'text-[var(--success)]' : 'text-[var(--warning)]'
+                }
+              >
+                {g.verificationStatus.toUpperCase()}
+              </strong>{' '}
+              · SOS: {g.sosEnabled ? 'ON' : 'OFF'} · {g.subscriptionPlan}
+            </div>
+            {g.documents && (
+              <div className="text-[11px] text-[var(--text-secondary)]">Docs: {g.documents.join(', ')}</div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {g.verificationStatus !== 'approved' && (
+              <button
+                type="button"
+                onClick={() => verifyOutlet(g.id, 'approved')}
+                className="rounded-xl bg-[var(--success)] px-4 py-2 text-xs font-bold text-white min-h-[40px]"
+              >
+                Approve &amp; Verify
+              </button>
+            )}
+            {g.verificationStatus === 'pending' && (
+              <button
+                type="button"
+                onClick={() => verifyOutlet(g.id, 'rejected')}
+                className="rounded-xl border border-[var(--danger)]/45 px-3.5 py-2 text-xs font-semibold text-[var(--danger)] min-h-[40px]"
+              >
+                Reject
+              </button>
+            )}
+            {g.verificationStatus === 'approved' && (
+              <button
+                type="button"
+                onClick={() => verifyOutlet(g.id, 'suspended')}
+                className="rounded-xl border border-[var(--danger)]/45 px-3.5 py-2 text-xs font-semibold text-[var(--danger)] min-h-[40px]"
+              >
+                Suspend
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const renderShowroomsSection = () => (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
+          <div className="text-xs text-[var(--text-secondary)]">Subscribed</div>
+          <div className="font-mono-num text-2xl font-bold mt-1">{subscribedShowrooms.length}</div>
+        </div>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
+          <div className="text-xs text-[var(--text-secondary)]">Call-Only</div>
+          <div className="font-mono-num text-2xl font-bold mt-1">{callOnlyShowrooms.length}</div>
+        </div>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
+          <div className="text-xs text-[var(--text-secondary)]">Extra Sups</div>
+          <div className="font-mono-num text-2xl font-bold mt-1">
+            {subscribedShowrooms.reduce((s, x) => s + x.extraSupervisorsCount, 0)}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
+          <div className="text-xs text-[var(--text-secondary)]">Showroom MRR</div>
+          <div className="font-mono-num text-xl font-bold text-[var(--success)] mt-1">
+            ₹{subscribedShowrooms.reduce((s, x) => s + 4999 + x.extraSupervisorsCount * 500, 0).toLocaleString('en-IN')}
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+            <tr>
+              <th className="px-4 py-3">Showroom Branch</th>
+              <th className="px-4 py-3">Brand</th>
+              <th className="px-4 py-3">Mode</th>
+              <th className="px-4 py-3 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border)]">
+            {showrooms.map((s) => (
+              <tr key={s.id}>
+                <td className="px-4 py-3">
+                  <div className="font-bold text-[var(--text-primary)]">{s.name}</div>
+                  <div className="text-[var(--text-secondary)]">{s.area}</div>
+                </td>
+                <td className="px-4 py-3 text-[var(--text-secondary)]">{s.brand}</td>
+                <td className="px-4 py-3 font-mono-num font-semibold">
+                  {s.isCallOnly ? (
+                    <span className="text-[var(--warning)]">Call-Only</span>
+                  ) : (
+                    <span className="text-[var(--success)]">Subscribed</span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => toggleCallOnlyOutlet(s.id)}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] min-h-[36px]"
+                  >
+                    Toggle Call-Only
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  const renderMoreSubView = () => {
+    if (moreView === 'riders') {
+      return (
+        <div className="space-y-4">
+          <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            Hyderabad Riders Directory
+          </h2>
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2 text-xs">
+            <div className="flex justify-between items-center">
+              <div>
+                <div className="font-bold text-sm text-[var(--text-primary)]">{riderProfile.name}</div>
+                <div className="text-[var(--text-secondary)]">
+                  {riderProfile.phone} · {riderProfile.area}, Hyderabad
+                </div>
+              </div>
+              <span className="font-mono-num font-bold text-[var(--success)]">
+                {vehicles.length} Vehicles
+              </span>
+            </div>
+            <div className="pt-2 border-t border-[var(--border)] text-[var(--text-secondary)]">
+              Registered Fleet: {vehicles.map((v) => `${v.brand} ${v.model} (${v.regNumber})`).join(' · ')}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (moreView === 'garages') return renderGaragesSection();
+    if (moreView === 'showrooms' || moreView === 'branches') return renderShowroomsSection();
+
+    if (moreView === 'subscriptions') {
+      return (
+        <div className="space-y-4">
+          <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            Subscriptions &amp; Pricing Ledger
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            {[
+              { name: 'Garage Launch / Standard', price: '₹49/mo · ₹499/mo · ₹4,999/yr' },
+              { name: 'Authorised Showroom', price: '₹4,999/mo or ₹50,000/yr + ₹500/mo sup' },
+              { name: 'Spares & Exchange', price: 'Spares ₹299/mo · Exchange ₹499/mo' },
+            ].map((tier) => (
+              <div
+                key={tier.name}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm"
+              >
+                <div className="font-bold text-[var(--text-primary)]">{tier.name}</div>
+                <div className="font-mono-num font-bold text-[var(--success)] mt-1">{tier.price}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="px-4 py-3">Invoice</th>
+                  <th className="px-4 py-3">Outlet</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {invoices.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="px-4 py-3 font-mono-num">{inv.id}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-[var(--text-primary)]">{inv.outletName}</div>
+                      <div className="text-[var(--text-secondary)]">{inv.planName}</div>
+                    </td>
+                    <td className="px-4 py-3 font-mono-num uppercase font-bold text-[var(--success)]">
+                      {inv.status}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num font-bold">
+                      ₹{inv.amount.toLocaleString('en-IN')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    if (moreView === 'refunds') {
+      return (
+        <div className="space-y-4">
+          <div>
+            <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+              ₹50 BIKE SOS Fee Refund Queue
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              ₹50 fee refunded when no garage accepts or mechanic cannot service on site.
+            </p>
+          </div>
+          {refunds.map((ref) => (
+            <div
+              key={ref.id}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <div>
+                <div className="font-mono-num font-bold text-[var(--text-primary)]">
+                  {ref.id} · SOS {ref.sosRequestId} · ₹{ref.amount}
+                </div>
+                <div className="text-[var(--text-primary)] mt-0.5">
+                  {ref.riderName} — {ref.eligibility}
+                </div>
+                <div className="text-[var(--text-secondary)]">
+                  {ref.reason} · {ref.paymentRef}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['initiated', 'processing', 'refunded', 'failed_support'] as RefundStatus[]).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => updateRefundStatus(ref.id, st)}
+                    className={`rounded-xl px-3 py-1.5 text-[11px] font-semibold capitalize min-h-[36px] ${
+                      ref.status === st
+                        ? 'bg-[var(--success)] text-white'
+                        : 'border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {st.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (moreView === 'complaints') {
+      return (
+        <div className="space-y-4">
+          <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            Customer Complaints &amp; Quality Policy
+          </h2>
+          {complaints.map((c) => (
+            <div
+              key={c.id}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2.5 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono-num font-bold text-[var(--text-primary)]">{c.id}</span> ·{' '}
+                  <strong className="text-[var(--primary)]">{c.type}</strong> · {c.outletName}
+                </div>
+                <span className="font-mono-num uppercase font-bold text-[var(--warning)]">{c.status}</span>
+              </div>
+              <p className="text-[var(--text-secondary)]">
+                Rider: {c.riderName} — {c.description}
+              </p>
+              {c.resolutionNote && (
+                <div className="text-[var(--success)] font-medium">Resolution: {c.resolutionNote}</div>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateComplaintStatus(c.id, 'investigating', 'Evidence requested from garage.')
+                  }
+                  className="rounded-xl border border-[var(--warning)]/45 px-3 py-2 font-semibold text-[var(--warning)] min-h-[38px]"
+                >
+                  Investigate
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateComplaintStatus(c.id, 'resolved', 'Resolved via free rework / fee adjustment.')
+                  }
+                  className="rounded-xl bg-[var(--success)] px-3 py-2 font-bold text-white min-h-[38px]"
+                >
+                  Resolve (Free Rework)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateComplaintStatus(c.id, 'rejected', 'Insufficient evidence.')}
+                  className="rounded-xl border border-[var(--border)] px-3 py-2 text-[var(--text-secondary)] min-h-[38px]"
+                >
+                  Reject
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (moreView === 'marketplace') {
+      return (
+        <div className="space-y-4">
+          <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            Marketplace Listings &amp; Spares
+          </h2>
+          {marketplaceVehicles.map((m) => (
+            <div
+              key={m.id}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs"
+            >
+              <div>
+                <div className="font-bold text-[var(--text-primary)] text-sm">
+                  {m.brand} {m.model} ({m.year}) — ₹{m.price.toLocaleString('en-IN')}
+                </div>
+                <div className="text-[var(--text-secondary)]">
+                  {m.sellerName} ({m.sellerType}) · {m.area} ·{' '}
+                  <strong
+                    className={m.status === 'approved' ? 'text-[var(--success)]' : 'text-[var(--warning)]'}
+                  >
+                    {m.status.toUpperCase()}
+                  </strong>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                {m.status !== 'approved' && (
+                  <button
+                    type="button"
+                    onClick={() => moderateMarketplaceVehicle(m.id, 'approved')}
+                    className="rounded-xl bg-[var(--success)] px-3.5 py-2 font-bold text-white min-h-[38px]"
+                  >
+                    Approve
+                  </button>
+                )}
+                {m.status !== 'rejected' && (
+                  <button
+                    type="button"
+                    onClick={() => moderateMarketplaceVehicle(m.id, 'rejected')}
+                    className="rounded-xl border border-[var(--danger)]/45 px-3 py-2 font-semibold text-[var(--danger)] min-h-[38px]"
+                  >
+                    Reject
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2 text-xs">
+            <div className="font-bold text-[var(--text-primary)]">
+              Spares Catalogue ({sparesCatalog.length})
+            </div>
+            {sparesCatalog.map((sp) => (
+              <div
+                key={sp.id}
+                className="flex justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2"
+              >
+                <span>
+                  {sp.name} · {sp.shopName}
+                </span>
+                <span className="font-mono-num font-bold text-[var(--success)]">₹{sp.price}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (moreView === 'reports') {
+      return (
+        <div className="space-y-4">
+          <AdminOverviewCharts />
+          <AdminAIIntelligence />
+        </div>
+      );
+    }
+
+    if (moreView === 'team') {
+      return (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
+            <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--text-primary)]">
+              <ShieldCheck className="w-4 h-4 text-[var(--success)]" /> Admin Team &amp; RBAC
+            </div>
+            {adminTeam.map((tm) => (
+              <div
+                key={tm.id}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-xs"
+              >
+                <div className="flex justify-between font-bold text-[var(--text-primary)]">
+                  <span>
+                    {tm.name} ({tm.adminRole})
+                  </span>
+                  <span className="text-[var(--success)]">ACTIVE</span>
+                </div>
+                <div className="text-[var(--text-secondary)] mt-1">
+                  {tm.email} · {tm.permissions.join(', ')}
+                </div>
+              </div>
+            ))}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newAdminName.trim() || !newAdminPhone.trim() || newAdminPassword.length < 6) {
+                  setAdminStaffError('Enter full name, mobile number, and password (min 6 characters).');
+                  return;
+                }
+                setAdminStaffSaving(true);
+                setAdminStaffError(null);
+                setAdminStaffMsg(null);
+                try {
+                  const phoneTrimmed = newAdminPhone.trim();
+                  await provisionAdminStaff({
+                    fullName: newAdminName.trim(),
+                    countryCode: '+91',
+                    phone: phoneTrimmed,
+                    password: newAdminPassword,
+                    adminRole: newAdminRole,
+                  });
+                  setAdminStaffMsg(
+                    `Admin account provisioned. Sign in from the login screen with ${phoneTrimmed} and their password.`
+                  );
+                  setNewAdminName('');
+                  setNewAdminPhone('+91 ');
+                  setNewAdminPassword('');
+                } catch (err) {
+                  setAdminStaffError(
+                    err instanceof Error ? err.message : 'Unable to create admin staff account.'
+                  );
+                } finally {
+                  setAdminStaffSaving(false);
+                }
+              }}
+              className="border-t border-[var(--border)] pt-3 space-y-2.5 text-xs"
+            >
+              <div className="font-bold text-[var(--text-primary)]">Add Admin Account</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  value={newAdminName}
+                  onChange={(e) => setNewAdminName(e.target.value)}
+                  placeholder="Admin Full Name"
+                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={newAdminPhone}
+                  onChange={(e) => setNewAdminPhone(e.target.value)}
+                  placeholder="+91 90000 88888"
+                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newAdminPassword}
+                  onChange={(e) => setNewAdminPassword(e.target.value)}
+                  placeholder="Initial Password (min 6 chars)"
+                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                />
+                <select
+                  value={newAdminRole}
+                  onChange={(e) => setNewAdminRole(e.target.value)}
+                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                >
+                  <option value="Super Admin">Super Admin</option>
+                  <option value="Operations Admin">Operations Admin</option>
+                  <option value="Customer Support">Customer Support</option>
+                  <option value="Finance Admin">Finance Admin</option>
+                  <option value="Garage Onboarding Admin">Garage Onboarding Admin</option>
+                  <option value="Showroom Admin">Showroom Admin</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={adminStaffSaving}
+                className="h-10 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 font-bold text-white disabled:opacity-60"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{adminStaffSaving ? 'Creating...' : 'Create Admin Login'}</span>
+              </button>
+              {adminStaffError && (
+                <div className="rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2 text-[var(--danger)] font-medium">
+                  {adminStaffError}
+                </div>
+              )}
+              {adminStaffMsg && (
+                <div className="rounded-xl border border-[var(--success)]/30 bg-[var(--success)]/10 px-3 py-2 text-[var(--success)] font-medium flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{adminStaffMsg}</span>
+                </div>
+              )}
+            </form>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3 text-xs">
+            <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--text-primary)]">
+              <Megaphone className="w-4 h-4 text-[var(--primary)]" /> Hyderabad Campaign Broadcast
+            </div>
+            <textarea
+              rows={3}
+              value={promoMsg}
+              onChange={(e) => setPromoMsg(e.target.value)}
+              placeholder="Send monsoon tyre & brake safety reminder to riders..."
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-[var(--text-primary)]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                addNotification({
+                  targetRole: 'rider',
+                  title: 'Hyderabad Rider Alert',
+                  message:
+                    promoMsg ||
+                    'Monsoon Check: Inspect brake pads & tyre tread at your nearest BIKE SOS outlet.',
+                  type: 'reminder',
+                });
+                setPromoMsg('');
+                setPromoSent(true);
+              }}
+              className="h-11 rounded-xl bg-[var(--primary)] px-4 font-bold text-white"
+            >
+              Broadcast In-App Notification
+            </button>
+            {promoSent && (
+              <div className="text-[var(--success)] font-medium flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" /> Broadcast pushed to Rider Notification Centre!
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (moreView === 'audit') {
+      return (
+        <div className="space-y-3">
+          <input
+            type="text"
+            value={auditSearch}
+            onChange={(e) => setAuditSearch(e.target.value)}
+            placeholder="Filter audit logs by actor, module, or entity..."
+            className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs text-[var(--text-primary)]"
+          />
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="px-4 py-3">Time</th>
+                  <th className="px-4 py-3">Actor</th>
+                  <th className="px-4 py-3">Action</th>
+                  <th className="px-4 py-3">Change</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {auditLogs
+                  .filter(
+                    (a) =>
+                      !auditSearch.trim() ||
+                      `${a.actor} ${a.action} ${a.entity} ${a.module}`
+                        .toLowerCase()
+                        .includes(auditSearch.toLowerCase())
+                  )
+                  .map((log) => (
+                    <tr key={log.id}>
+                      <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)]">
+                        {log.timestamp}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
+                        {log.actor} ({log.role})
+                      </td>
+                      <td className="px-4 py-3 text-[var(--text-primary)]">{log.action}</td>
+                      <td className="px-4 py-3 font-mono-num font-semibold text-[var(--success)]">
+                        {log.previousValue} → {log.updatedValue}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    // settings
+    return (
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4 text-xs">
+        <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+          Platform Settings &amp; Appearance
+        </h2>
+        <div className="space-y-2">
+          <div className="font-semibold text-[var(--text-primary)]">App Theme</div>
+          <ThemeSwitcherControl />
+        </div>
+        <button
+          type="button"
+          onClick={logout}
+          className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger)]/10 font-bold text-[var(--danger)]"
+        >
+          <LogOut className="w-4 h-4" /> Sign Out Super Admin
+        </button>
+      </div>
+    );
+  };
+
+  return (
+    <MobileAppShell
+      title="BIKE SOS Admin"
+      subtitle="Hyderabad Operations Command"
+      navItems={navItems}
+      activeTab={tab}
+      onTabChange={(t) => {
+        setTab(t as AdminPrimaryTab);
+        if (t === 'more') setMoreView('menu');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }}
+    >
+      <div className="px-3.5 sm:px-5 py-4 space-y-5">
+        {/* 1. DASHBOARD */}
+        {tab === 'dashboard' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {[
+                { label: 'Active Riders', val: '1,420' },
+                { label: 'SOS Garages', val: `${activeSOSGarages.length}/${garages.length}` },
+                { label: 'Showrooms', val: subscribedShowrooms.length },
+                { label: 'SOS Requests', val: sosRequests.length },
+                { label: 'Failed / Refund', val: failedSOS.length },
+                { label: 'Monthly MRR', val: `₹${monthlySubRevenue.toLocaleString('en-IN')}` },
+              ].map((k) => (
+                <div
+                  key={k.label}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm"
+                >
+                  <div className="text-[11px] text-[var(--text-secondary)]">{k.label}</div>
+                  <div className="font-mono-num text-xl font-bold text-[var(--text-primary)] mt-1">
+                    {k.val}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <AdminOverviewCharts />
+            <AdminAIIntelligence />
+          </div>
+        )}
+
+        {/* 2. SOS OPERATIONS */}
+        {tab === 'sos_ops' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                Hyderabad SOS Operations
+              </h2>
+              <span className="text-xs text-[var(--text-secondary)] font-mono-num">
+                {acceptedSOS.length} Active · {failedSOS.length} Failed
+              </span>
+            </div>
+
+            <HyderabadMap outlets={outlets} allSOS={sosRequests} showHeatmap className="h-72" />
+
+            <div className="space-y-2.5">
+              {sosRequests.map((s) => (
+                <div
+                  key={s.id}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-1.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono-num font-bold text-[var(--text-primary)]">{s.id}</span> ·{' '}
+                      <span className="font-semibold text-[var(--text-primary)]">{s.riderName}</span> ·{' '}
+                      <span className="text-[var(--text-secondary)]">{s.area}</span>
+                    </div>
+                    <span
+                      className={`font-mono-num font-bold uppercase ${
+                        s.status === 'failed_no_garage' || s.status === 'unable_to_service'
+                          ? 'text-[var(--danger)]'
+                          : s.status === 'repair_completed'
+                          ? 'text-[var(--success)]'
+                          : 'text-[var(--warning)]'
+                      }`}
+                    >
+                      {s.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="text-[var(--text-secondary)]">
+                    {s.vehicleLabel} · {s.issueSummary} · Attempts: {s.attemptNumber} · Refund: {s.refundStatus}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 3. PARTNERS (Garages & Showrooms) */}
+        {tab === 'partners' && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setPartnerSub('garages')}
+                className={`flex-1 rounded-xl py-2.5 text-xs font-semibold min-h-[42px] ${
+                  partnerSub === 'garages'
+                    ? 'bg-[var(--primary)] text-white'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Garages ({pendingGarages.length} pending)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPartnerSub('showrooms')}
+                className={`flex-1 rounded-xl py-2.5 text-xs font-semibold min-h-[42px] ${
+                  partnerSub === 'showrooms'
+                    ? 'bg-[var(--primary)] text-white'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Showrooms ({showrooms.length})
+              </button>
+            </div>
+            {partnerSub === 'garages' ? renderGaragesSection() : renderShowroomsSection()}
+          </div>
+        )}
+
+        {/* 4. BOOKINGS */}
+        {tab === 'bookings' && (
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="px-4 py-3">ID</th>
+                  <th className="px-4 py-3">Rider &amp; Bike</th>
+                  <th className="px-4 py-3">Outlet</th>
+                  <th className="px-4 py-3">Slot</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {bookings.map((b) => (
+                  <tr key={b.id}>
+                    <td className="px-4 py-3 font-mono-num">{b.id}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-[var(--text-primary)]">{b.riderName}</div>
+                      <div className="text-[var(--text-secondary)]">{b.vehicleLabel}</div>
+                    </td>
+                    <td className="px-4 py-3 text-[var(--text-secondary)]">{b.outletName}</td>
+                    <td className="px-4 py-3 font-mono-num">{b.date} {b.timeSlot}</td>
+                    <td className="px-4 py-3 font-mono-num font-bold uppercase text-[var(--success)]">
+                      {b.status.replace(/_/g, ' ')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* 5. MORE MENU (Riders, Garages, Showrooms, Branches, Subscriptions, Refunds, Complaints, Marketplace, Reports, Team, Audit, Settings) */}
+        {tab === 'more' && (
+          <div className="space-y-4">
+            {moreView !== 'menu' && (
+              <button
+                type="button"
+                onClick={() => setMoreView('menu')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] min-h-[42px]"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back to Admin Modules</span>
+              </button>
+            )}
+
+            {moreView === 'menu' ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm divide-y divide-[var(--border)] overflow-hidden">
+                {[
+                  { id: 'riders', label: 'Riders', sub: 'Registered riders & fleet', icon: Users },
+                  { id: 'garages', label: 'Garages', sub: `${pendingGarages.length} pending verification`, icon: Wrench },
+                  { id: 'showrooms', label: 'Showrooms', sub: `${subscribedShowrooms.length} subscribed · ${callOnlyShowrooms.length} call-only`, icon: Building2 },
+                  { id: 'branches', label: 'Branches', sub: 'Multi-branch capacity overview', icon: Building2 },
+                  { id: 'subscriptions', label: 'Subscriptions', sub: `₹${monthlySubRevenue.toLocaleString('en-IN')} monthly MRR`, icon: CreditCard },
+                  { id: 'refunds', label: '₹50 Refunds Queue', sub: `${pendingRefundsCount} awaiting action`, icon: Receipt },
+                  { id: 'complaints', label: 'Complaints', sub: `${openComplaintsCount} open quality reports`, icon: ShieldAlert },
+                  { id: 'marketplace', label: 'Marketplace & Spares', sub: 'Moderate rider & dealer listings', icon: ShoppingBag },
+                  { id: 'reports', label: 'Reports & AI BI', sub: 'Hyderabad demand analytics', icon: Bot },
+                  { id: 'team', label: 'Team & Broadcast', sub: 'RBAC & in-app notifications', icon: ShieldCheck },
+                  { id: 'audit', label: 'Audit Logs', sub: `${auditLogs.length} verified records`, icon: History },
+                  { id: 'settings', label: 'Settings & Theme', sub: 'Light / Dark / System & Sign Out', icon: Settings },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setMoreView(item.id as AdminSubView)}
+                      className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-[var(--surface-secondary)] transition-colors min-h-[58px]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-secondary)] text-[var(--primary)]">
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[var(--text-primary)] truncate">
+                            {item.label}
+                          </div>
+                          <div className="text-xs text-[var(--text-secondary)] truncate">
+                            {item.sub}
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              renderMoreSubView()
+            )}
+          </div>
+        )}
+      </div>
+    </MobileAppShell>
+  );
+};

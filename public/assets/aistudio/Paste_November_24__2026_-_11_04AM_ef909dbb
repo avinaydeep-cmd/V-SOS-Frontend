@@ -1,0 +1,1354 @@
+# BIKE SOS — COMPLETE PRODUCTION-GRADE FULL-STACK APPLICATION
+## MASTER ARCHITECTURE, BACKEND DEVELOPMENT, FRONTEND INTEGRATION AND ANDROID APK IMPLEMENTATION
+
+Act as a Principal Software Architect, Staff Full-Stack Engineer, Mobile Application Architect, Database Architect, DevOps Engineer and Security Engineer with extensive experience building production-grade, location-based, multi-role applications.
+
+Your responsibility is to transform the EXISTING BIKE SOS project into a complete, secure, scalable, production-ready Android application with a real backend, persistent database, real-time communication, payment integration, AI capabilities and fully functional business workflows.
+
+This is an existing project. Do not create a replacement project.
+
+==================================================
+# 1. EXISTING PROJECT CONTEXT
+==================================================
+
+The existing project has already undergone a major React frontend redesign.
+
+The previous implementation report indicates that the following have been created:
+
+### Frontend
+- React and TypeScript application.
+- Light and dark themes.
+- Warm Ivory light theme.
+- Automotive-inspired design system.
+- Five role-specific mobile experiences.
+- Mobile bottom navigation.
+- Splash screen.
+- Login screen.
+- Bottom sheets.
+- Offline banner.
+- Skeleton loading screens.
+- 3D motorcycle and engine components.
+- Hyderabad map components.
+- Theme-aware components.
+- Capacitor configuration.
+- Android build documentation.
+
+### Existing roles
+1. Rider.
+2. Garage Partner.
+3. Showroom Manager.
+4. Showroom Supervisor.
+5. Super Admin.
+
+### Existing backend scaffolding
+The previous report indicates:
+
+- server.ts
+- server/db.ts
+- Authentication APIs.
+- Demo login.
+- OTP request and verification endpoints.
+- Authentication middleware.
+- Role authorization middleware.
+- Role-scoped ecosystem bootstrap API.
+- HMAC-signed session implementation.
+- API client.
+- Shared application state.
+- Native bridge.
+
+However, the previous implementation reported demoMode: true.
+
+Therefore, do not assume that these components are production-ready.
+
+Audit the actual implementation and determine which features use mock data, in-memory storage, simulated authentication or incomplete integrations.
+
+The objective is to replace incomplete implementations with real production functionality without destroying the existing frontend.
+
+==================================================
+# 2. NON-NEGOTIABLE PROJECT RULES
+==================================================
+
+1. Continue inside the existing Antigravity workspace.
+2. Continue using the existing GitHub repository.
+3. Preserve the existing React frontend and redesigned UI.
+4. Do not regenerate the application from scratch.
+5. Do not delete working functionality unnecessarily.
+6. Do not introduce MongoDB.
+7. PostgreSQL is the finalized primary database.
+8. Do not use in-memory arrays as permanent business storage.
+9. Do not use localStorage as the source of truth for business records.
+10. All important business rules must execute on the backend.
+11. Never treat demo functionality as production functionality.
+12. Never hardcode credentials, tokens or API secrets.
+13. Never claim an integration works without actual verification.
+14. Maintain backward compatibility with existing frontend functionality wherever practical.
+15. Use modular architecture and maintainable code.
+16. Implement database migrations and automated tests.
+17. Do not introduce unnecessary microservices.
+18. Do not perform destructive database changes without explaining their impact and obtaining approval.
+19. Do not silently change existing client business rules.
+20. Keep the UI design consistent with the already implemented design system.
+
+Before modifying existing architecture, inspect the entire project.
+
+==================================================
+# 3. FINALIZED TECHNOLOGY STACK
+==================================================
+
+Use this technology stack.
+
+## Frontend
+- React.
+- TypeScript.
+- Existing styling and component system.
+- Existing state-management architecture where suitable.
+- Capacitor for Android packaging.
+- React Router or the existing routing solution.
+- Centralized API client.
+- Socket.IO client.
+
+## Backend
+- Node.js.
+- TypeScript.
+- NestJS.
+- REST APIs.
+- Swagger/OpenAPI.
+- Modular monolithic architecture.
+
+## Database
+- PostgreSQL as the primary database.
+- PostGIS for geographical and distance-based queries.
+- Prisma ORM.
+- Database migrations.
+- Proper database transactions.
+- Foreign keys and relational constraints.
+
+## Background processing
+- Redis.
+- BullMQ.
+- Scheduled jobs.
+- Reliable dispatch timeouts.
+- Retry mechanisms.
+
+## Real-time communication
+- Socket.IO.
+- Authenticated WebSocket connections.
+- Room-based role and resource authorization.
+
+## External services
+- Razorpay for payments.
+- Fast2SMS for OTP.
+- Firebase Cloud Messaging for push notifications.
+- Cloudflare R2 for file storage.
+- Google Maps Platform for maps, geocoding and routing where configured.
+- Gemini for image-based AI capabilities.
+- OpenAI for AI assistant and other suitable AI capabilities.
+- SMTP for transactional emails.
+
+Do not introduce additional infrastructure without a clear business or technical justification.
+
+==================================================
+# 4. REQUIRED SYSTEM ARCHITECTURE
+==================================================
+
+Design a modular monolithic backend with clear separation of responsibilities.
+
+Suggested structure:
+
+backend/
+  src/
+    main.ts
+    app.module.ts
+
+    common/
+      decorators/
+      guards/
+      interceptors/
+      filters/
+      middleware/
+      validators/
+      exceptions/
+
+    config/
+      database.config.ts
+      redis.config.ts
+      payment.config.ts
+      notification.config.ts
+      storage.config.ts
+      ai.config.ts
+
+    database/
+      prisma/
+      migrations/
+      seeders/
+
+    modules/
+      auth/
+      users/
+      roles/
+      permissions/
+      riders/
+      vehicles/
+      garages/
+      mechanics/
+      showrooms/
+      branches/
+      supervisors/
+      sos/
+      dispatch/
+      bookings/
+      services/
+      jobs/
+      invoices/
+      payments/
+      refunds/
+      subscriptions/
+      complaints/
+      reviews/
+      marketplace/
+      spare-parts/
+      notifications/
+      ai-assistant/
+      analytics/
+      support/
+      audit-logs/
+      admin/
+
+    realtime/
+    queues/
+    integrations/
+    health/
+
+Create appropriate module boundaries.
+
+Controllers must not contain large business logic.
+
+Use services for business rules and repositories/data-access layers where useful.
+
+Keep database operations, external integrations and business workflows separated.
+
+==================================================
+# 5. DATABASE ARCHITECTURE — POSTGRESQL
+==================================================
+
+PostgreSQL is the only primary database.
+
+Use PostGIS for geographical queries.
+
+Use Prisma ORM for database access.
+
+Design a complete relational schema.
+
+## Required database entities
+
+### Authentication and access
+- users
+- user_profiles
+- roles
+- permissions
+- role_permissions
+- user_roles
+- refresh_tokens
+- otp_verifications
+- sessions
+- device_tokens
+
+### Rider management
+- rider_profiles
+- rider_addresses
+- vehicles
+- vehicle_brands
+- vehicle_models
+- vehicle_service_history
+- vehicle_documents
+- maintenance_reminders
+
+### Garage management
+- garages
+- garage_branches
+- garage_documents
+- garage_services
+- garage_brand_compatibility
+- garage_working_hours
+- garage_holidays
+- garage_capacity
+- garage_mechanics
+- mechanic_availability
+- mechanic_service_skills
+
+### Showroom management
+- showrooms
+- showroom_branches
+- showroom_managers
+- showroom_supervisors
+- showroom_mechanics
+- showroom_services
+- showroom_working_hours
+- showroom_capacity
+
+### SOS management
+- sos_requests
+- sos_dispatch_attempts
+- sos_dispatch_queue
+- sos_status_history
+- sos_assignments
+- mechanic_locations
+- sos_cancellations
+- sos_refunds
+
+### Service bookings
+- service_bookings
+- booking_slots
+- booking_capacity
+- booking_status_history
+- service_jobs
+- service_job_items
+- job_assignments
+- job_status_history
+- customer_approvals
+- service_invoices
+- service_invoice_items
+
+### Payments
+- payments
+- payment_attempts
+- payment_webhooks
+- refunds
+- refund_transactions
+- subscription_plans
+- subscriptions
+- subscription_transactions
+- subscription_history
+
+### Customer experience
+- complaints
+- complaint_evidence
+- complaint_resolutions
+- ratings
+- reviews
+- notifications
+- support_tickets
+- support_messages
+
+### Marketplace
+- marketplace_listings
+- marketplace_listing_images
+- marketplace_categories
+- spare_parts
+- spare_part_questions
+- spare_part_answers
+- seller_profiles
+- listing_moderation
+
+### Administration
+- admin_configurations
+- audit_logs
+- system_settings
+- announcements
+- report_snapshots
+
+Do not create every table blindly.
+
+First produce the ER diagram and explain relationships, cardinality, indexes and ownership.
+
+Use proper normalized relational design.
+
+Implement:
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Composite indexes.
+- Appropriate check constraints.
+- Database transactions.
+- Timestamps.
+- Soft deletion where appropriate.
+- Auditability.
+- Data integrity.
+
+Use database-level protection for important business invariants.
+
+## Multi-role and branch isolation
+
+Design access boundaries carefully.
+
+A rider must only access their own permitted data.
+
+A garage must only access its own operational data and assigned SOS requests.
+
+A showroom manager must access authorized branches.
+
+A supervisor must access only permitted jobs and branch operations.
+
+A Super Admin must have controlled system-wide administrative access.
+
+Enforce authorization on the backend, not merely in React.
+
+==================================================
+# 6. AUTHENTICATION AND SECURITY
+==================================================
+
+Implement real mobile-number authentication.
+
+### OTP workflow
+1. User enters mobile number.
+2. Backend validates the number.
+3. Backend generates a cryptographically secure OTP.
+4. OTP is hashed before storage.
+5. OTP is delivered using Fast2SMS.
+6. OTP expires according to configuration.
+7. Verification attempts are limited.
+8. Resend cooldown is enforced.
+9. OTP cannot be reused.
+10. Successful verification creates a secure authenticated session.
+
+Implement:
+- OTP rate limiting.
+- Brute-force protection.
+- Token rotation.
+- Secure logout.
+- Session revocation.
+- Device/session tracking where appropriate.
+- Login audit records.
+- Protected API endpoints.
+- Resource-level authorization.
+- Role-based authorization.
+- Branch-level authorization.
+- Secure cookie handling or secure mobile token storage, depending on the selected authentication approach.
+- CSRF protection where applicable.
+- Secure headers.
+- Input validation.
+- Request size limits.
+- Rate limiting.
+
+Do not allow a user to assign themselves Super Admin privileges through frontend state or request parameters.
+
+Role changes must require authorized backend operations.
+
+==================================================
+# 7. RIDER APPLICATION
+==================================================
+
+Implement complete Rider functionality.
+
+### Rider home
+- Current location.
+- Registered vehicle.
+- Vehicle selector.
+- Odometer.
+- Service reminder.
+- SOS emergency action.
+- Nearby garages.
+- Nearby showrooms.
+- Service discovery.
+- AI Bike Doctor.
+- Recent service history.
+- Marketplace shortcuts.
+
+### Rider profile
+- Personal information.
+- Mobile verification.
+- Address management.
+- Vehicles.
+- Emergency contact.
+- Notification preferences.
+- Account security.
+
+### Vehicle management
+- Add vehicle.
+- Edit vehicle.
+- Remove vehicle.
+- Brand and model.
+- Registration number.
+- Purchase date.
+- Odometer.
+- Vehicle images.
+- Service history.
+
+### Maintenance reminders
+
+Support:
+- Every 90 days.
+- Every 3,000 km.
+
+Implement configurable reminders and avoid duplicate notifications.
+
+### Service discovery
+- Find nearby garages.
+- Find showrooms.
+- Brand-specific showroom priority.
+- 0–50 km discovery radius.
+- Service categories.
+- Availability.
+- Service details.
+
+### Service booking
+- Select garage/showroom.
+- Select service.
+- Select date.
+- Select time slot.
+- View available capacity.
+- Confirm booking.
+- Cancel according to applicable rules.
+- Track service status.
+- View invoice.
+
+==================================================
+# 8. SOS DISPATCH ENGINE — CRITICAL MODULE
+==================================================
+
+This is one of the most important BIKE SOS modules.
+
+Implement an actual backend-controlled dispatch engine.
+
+## Existing business rules
+
+- Rider SOS service fee: ₹50.
+- Garage service charge: ₹250 for the first 5 km.
+- Additional distance: ₹10 per km.
+- Garage acceptance window: 30 seconds.
+- Eligible garage discovery radius: 0–50 km.
+- Garage selection must consider availability and bike compatibility.
+- If a garage rejects or does not respond within 30 seconds, offer the request to the next eligible garage.
+- Refund the ₹50 SOS fee if no garage accepts or the mechanic cannot service the bike onsite, subject to the defined refund conditions.
+
+Do not silently alter these business rules.
+
+## SOS workflow
+
+1. Rider initiates SOS.
+2. Backend validates the request.
+3. Obtain or validate rider location.
+4. Create the SOS request.
+5. Apply duplicate request protection.
+6. Identify eligible garages.
+7. Calculate distances.
+8. Apply bike-brand and service compatibility.
+9. Rank eligible garages using documented selection rules.
+10. Create the first dispatch attempt.
+11. Notify the selected garage.
+12. Start a backend-controlled 30-second acceptance window.
+13. Accept, reject or timeout.
+14. On rejection or timeout, automatically dispatch to the next eligible garage.
+15. Prevent multiple garages from accepting the same request.
+16. Assign an appropriate mechanic.
+17. Notify the rider.
+18. Start live mechanic location updates.
+19. Update ETA and job status.
+20. Complete service or process the appropriate cancellation/refund workflow.
+
+## Dispatch technical requirements
+
+Use Redis and BullMQ for reliable delayed dispatch jobs.
+
+Use PostgreSQL transactions and appropriate locking or conditional updates for atomic acceptance.
+
+Design:
+- Dispatch attempt history.
+- Retry strategy.
+- Timeout processing.
+- Idempotency.
+- Duplicate event prevention.
+- Queue recovery.
+- Worker failure handling.
+- Dead-letter handling where appropriate.
+- Cancellation.
+- Escalation.
+- Audit logging.
+
+A browser timer must never be the authority for dispatch expiration.
+
+Redis queue state must not be the only permanent record of dispatch history.
+
+PostgreSQL remains the source of truth.
+
+## Pricing calculation
+
+Implement a centralized backend pricing service.
+
+Base garage service charge:
+
+₹250 for the first 5 km.
+
+Additional charge:
+
+₹10 per additional km.
+
+Define and document distance rounding, calculation precision, tax treatment and final quote generation.
+
+Do not let the frontend calculate authoritative prices.
+
+==================================================
+# 9. GARAGE PARTNER APPLICATION
+==================================================
+
+Implement:
+
+- Garage registration.
+- OTP verification.
+- Document upload.
+- Admin verification.
+- Garage profile.
+- Location.
+- Service categories.
+- Supported bike brands.
+- Working hours.
+- Holidays.
+- Capacity.
+- SOS availability toggle.
+- Incoming SOS requests.
+- 30-second acceptance countdown.
+- Accept/reject functionality.
+- Mechanic management.
+- Booking management.
+- Customer management.
+- Service job management.
+- Subscription management.
+- Earnings and transaction history.
+- Ratings and complaints.
+
+A garage must not receive requests when unavailable or ineligible.
+
+Availability must be validated by the backend.
+
+==================================================
+# 10. SHOWROOM MANAGER APPLICATION
+==================================================
+
+Implement:
+
+- Manager dashboard.
+- Branch overview.
+- Pending jobs.
+- Booking management.
+- Supervisor assignment.
+- Team management.
+- Mechanic management.
+- Branch-level reports.
+- Capacity management.
+- Subscription management.
+- Job monitoring.
+- Notifications.
+
+Manager permissions must be restricted to authorized showroom branches.
+
+==================================================
+# 11. SHOWROOM SUPERVISOR APPLICATION
+==================================================
+
+Implement:
+
+- Supervisor dashboard.
+- Assigned jobs.
+- Job details.
+- Mechanic allocation.
+- Walk-in customer registration.
+- Job status updates.
+- Service checklist.
+- Parts requirements.
+- Additional work proposal.
+- Customer approval.
+- Service completion.
+- Job history.
+
+Additional work must require customer approval before proceeding.
+
+==================================================
+# 12. SUPER ADMIN APPLICATION
+==================================================
+
+Implement complete administrative operations.
+
+### Dashboard
+- Total riders.
+- Active garages.
+- Active showrooms.
+- Total branches.
+- Active subscriptions.
+- SOS requests.
+- Pending SOS.
+- Completed services.
+- Refunds.
+- Complaints.
+- Revenue.
+- Operational analytics.
+
+### Management modules
+- Riders.
+- Garages.
+- Showrooms.
+- Branches.
+- Supervisors.
+- Mechanics.
+- Subscriptions.
+- Payments.
+- Refunds.
+- SOS requests.
+- Complaints.
+- Marketplace listings.
+- Reports.
+- AI analytics.
+- Team and permissions.
+- Notifications and broadcasts.
+- Audit logs.
+- System settings.
+
+All admin operations must be permission-controlled and audited.
+
+==================================================
+# 13. SUBSCRIPTION AND BUSINESS PRICING
+==================================================
+
+Preserve the existing business pricing.
+
+### Garage subscriptions
+Launch subscription:
+₹49/month.
+
+Future subscription plans:
+₹499/month.
+₹4,999/year.
+
+### Showroom branch subscriptions
+₹4,999/month.
+₹50,000/year.
+
+### Additional supervisor
+₹500/month.
+₹6,000/year.
+
+Each showroom branch must have separate subscription ownership.
+
+Implement configurable plans, billing periods, renewal dates, payment history, failed renewals, expiry and access restrictions.
+
+Keep launch pricing and future pricing configurable.
+
+Do not hardcode subscription pricing throughout the application.
+
+==================================================
+# 14. PAYMENTS AND REFUNDS
+==================================================
+
+Integrate Razorpay using server-side credentials.
+
+Implement:
+- Order creation.
+- Payment initiation.
+- Payment verification.
+- Webhook signature verification.
+- Payment records.
+- Duplicate payment protection.
+- Refund initiation.
+- Refund status synchronization.
+- Subscription payments.
+- Subscription renewal payments.
+- Failed payment handling.
+- Transaction history.
+
+Use Razorpay sandbox mode first.
+
+Never trust frontend payment success.
+
+Never store card details.
+
+Use database transactions for internal payment state transitions.
+
+Make webhook processing idempotent.
+
+==================================================
+# 15. REAL-TIME AND NOTIFICATIONS
+==================================================
+
+Use Socket.IO for real-time functionality.
+
+Implement:
+- SOS request events.
+- Garage acceptance.
+- Garage rejection.
+- Dispatch timeout.
+- Next garage assignment.
+- Mechanic assignment.
+- Mechanic location.
+- ETA changes.
+- Booking updates.
+- Job status updates.
+- Customer approval.
+- Admin operational alerts.
+
+Use Firebase Cloud Messaging for Android push notifications.
+
+Implement:
+- Notification preferences.
+- Device token registration.
+- Notification history.
+- Delivery status where available.
+- Retry handling.
+- User-specific notification authorization.
+
+For live tracking, protect location access and only expose relevant location information to authorized users during active workflows.
+
+==================================================
+# 16. AI INTEGRATIONS
+==================================================
+
+Integrate Gemini and OpenAI through backend service modules.
+
+Do not expose AI provider credentials to React.
+
+### AI Bike Doctor
+Allow riders to:
+- Describe symptoms.
+- Submit bike issue photographs.
+- Ask questions.
+- Receive possible explanations.
+- Receive safety recommendations.
+- Identify appropriate service categories.
+- Find suitable garages.
+
+Clearly explain that AI suggestions are preliminary and not guaranteed mechanical diagnoses.
+
+### AI Admin Assistant
+Provide:
+- Complaint classification.
+- Operational summaries.
+- Trend analysis.
+- Service-demand summaries.
+- Business report explanations.
+
+AI must not independently authorize refunds, approve partners or perform privileged financial actions.
+
+Use configurable providers, usage limits, timeouts, error handling and cost monitoring.
+
+==================================================
+# 17. CLOUDFLARE R2 STORAGE
+==================================================
+
+Use Cloudflare R2 for file storage.
+
+Support:
+- Profile images.
+- Vehicle photographs.
+- Garage documents.
+- Showroom documents.
+- Mechanic images.
+- Service evidence.
+- Marketplace images.
+- Invoice documents.
+
+Implement secure uploads, MIME validation, file size restrictions, private storage and signed access URLs.
+
+Use a separate BIKE SOS bucket.
+
+Do not reuse the Kirnagram bucket without explicit authorization and proper isolation.
+
+==================================================
+# 18. MARKETPLACE AND SPARE PARTS
+==================================================
+
+Preserve the existing marketplace concept.
+
+### Buy
+- New bikes.
+- Used bikes.
+- Listing details.
+- Images.
+- Seller information.
+- Search and filtering.
+- Contact seller.
+
+### Sell
+- Create listing.
+- Upload images.
+- Add specifications.
+- Admin moderation.
+- Listing status.
+- Edit and deactivate listing.
+
+### Spare parts
+- Categories.
+- Parts listings.
+- Search.
+- Product details.
+- Questions and answers.
+- Seller contact.
+- Availability.
+
+Preserve call-only marketplace contact where required by the original business rules.
+
+Do not introduce online checkout for marketplace listings unless separately approved.
+
+==================================================
+# 19. COMPLAINTS AND QUALITY CONTROL
+==================================================
+
+Implement:
+- Complaint creation.
+- Complaint categories.
+- Evidence uploads.
+- Admin review.
+- Partner response.
+- Resolution.
+- Complaint history.
+- Customer notifications.
+
+Preserve the free-rework quality policy.
+
+Repeated valid complaints must be considered for partner suspension or removal through an authorized admin review process.
+
+Do not automatically remove partners without the appropriate administrative decision.
+
+==================================================
+# 20. LOCATION AND MAP INTEGRATION
+==================================================
+
+Use Google Maps Platform where configured.
+
+Use PostGIS for geographical database queries.
+
+Implement:
+- GPS location.
+- Location permission handling.
+- Nearby garage discovery.
+- Nearby showroom discovery.
+- Distance calculations.
+- Route information.
+- Mechanic tracking.
+- ETA calculation.
+- Manual location fallback.
+- GPS accuracy handling.
+- Location unavailable handling.
+
+Do not continuously track users unnecessarily.
+
+Only track mechanic locations during authorized active jobs.
+
+==================================================
+# 21. API DESIGN AND DOCUMENTATION
+==================================================
+
+Create versioned REST APIs.
+
+Use:
+
+/api/v1/
+
+Create appropriate modules and endpoints for all business operations.
+
+Implement:
+- DTO validation.
+- Consistent response structures.
+- Pagination.
+- Filtering.
+- Sorting.
+- Search.
+- Centralized error handling.
+- Authorization guards.
+- Idempotency for critical operations.
+- Swagger/OpenAPI documentation.
+
+Maintain clear API contracts between React and NestJS.
+
+Do not create multiple competing endpoints for the same business operation.
+
+==================================================
+# 22. SECURITY AND PRODUCTION READINESS
+==================================================
+
+Implement:
+- Environment-based configuration.
+- Secret management.
+- Request validation.
+- SQL injection protection.
+- XSS protection.
+- Rate limiting.
+- Authentication.
+- Authorization.
+- Secure file uploads.
+- Webhook verification.
+- Audit logs.
+- Structured logs.
+- Sensitive data redaction.
+- Database backups.
+- Graceful shutdown.
+- Health checks.
+- Error monitoring.
+- Dependency security review.
+
+Do not expose private API keys, OTPs, passwords, tokens, payment secrets or personal information in logs.
+
+==================================================
+# 23. FRONTEND AND BACKEND INTEGRATION
+==================================================
+
+After backend modules are implemented, connect the existing React frontend.
+
+Preserve:
+- Existing visual design.
+- Existing light/dark themes.
+- Existing animations.
+- Existing mobile components.
+- Existing five role experiences.
+- Existing navigation.
+- Existing 3D and map components.
+
+Replace mock data with actual backend data.
+
+Implement:
+- Authentication state.
+- Secure token lifecycle.
+- Protected navigation.
+- Role-specific API access.
+- Loading states.
+- Empty states.
+- Error states.
+- Offline handling.
+- Retry functionality.
+- Real-time updates.
+- Push notification integration.
+
+All five role experiences must use the same backend and database.
+
+Changes made by one authorized role must be reflected in other authorized role dashboards.
+
+Production mode must never silently fall back to mock data.
+
+==================================================
+# 24. ANDROID APPLICATION AND APK
+==================================================
+
+Use the existing React application and Capacitor configuration.
+
+Do not simply present the responsive website inside an Android WebView and claim that the native application is complete.
+
+Implement genuine Android integrations where supported.
+
+Required:
+- Application name: BIKE SOS.
+- Application ID: com.bikesos.app.
+- App icon.
+- Splash screen.
+- GPS permissions.
+- Camera permissions.
+- Push notifications.
+- Network connectivity.
+- Native haptics where appropriate.
+- Android status bar.
+- Safe areas.
+- Android back-button handling.
+- Keyboard handling.
+- Deep links where needed.
+- Offline and reconnection handling.
+
+Test on actual Android devices or emulators.
+
+Prepare:
+- Debug APK.
+- Release APK.
+- Android build documentation.
+- Signing configuration guidance.
+
+Do not commit signing keys.
+
+If the Android SDK or build dependencies are unavailable, report exactly what remains to generate the APK.
+
+==================================================
+# 25. TESTING AND QUALITY ASSURANCE
+==================================================
+
+Implement automated tests.
+
+### Authentication
+- OTP request.
+- OTP verification.
+- OTP expiration.
+- Rate limiting.
+- Invalid OTP.
+- Token refresh.
+- Logout.
+- Role authorization.
+
+### Database
+- Migrations.
+- Foreign-key integrity.
+- Unique constraints.
+- Transactions.
+- Persistence after server restart.
+
+### SOS
+- Request creation.
+- Garage discovery.
+- 30-second timeout.
+- Rejection.
+- Automatic next dispatch.
+- Atomic acceptance.
+- Duplicate acceptance prevention.
+- Mechanic assignment.
+- Cancellation.
+- Refund eligibility.
+
+### Bookings
+- Available slot.
+- Capacity restrictions.
+- Concurrent booking.
+- Cancellation.
+- Status changes.
+
+### Payments
+- Order creation.
+- Successful payment verification.
+- Failed payment.
+- Duplicate webhook.
+- Refund processing.
+- Subscription payment.
+
+### Authorization
+- Rider accessing own data.
+- Garage accessing assigned SOS.
+- Manager accessing authorized branches.
+- Supervisor accessing assigned jobs.
+- Unauthorized cross-role access.
+- Super Admin protected operations.
+
+### Frontend
+- All five roles.
+- Authentication.
+- API integration.
+- Loading and error states.
+- Mobile navigation.
+- Light and dark modes.
+
+Test actual database persistence.
+
+A successful TypeScript build alone is not sufficient proof that the application works.
+
+==================================================
+# 26. EXTERNAL SERVICE CONFIGURATION
+==================================================
+
+Use environment variables.
+
+Prepare a comprehensive .env.example.
+
+Required configuration groups:
+
+DATABASE:
+DATABASE_URL=
+DIRECT_URL=
+
+REDIS:
+REDIS_URL=
+
+JWT:
+JWT_ACCESS_SECRET=
+JWT_REFRESH_SECRET=
+
+FAST2SMS:
+FAST2SMS_API_KEY=
+FAST2SMS_ROUTE=
+FAST2SMS_SENDER_ID=
+FAST2SMS_TEMPLATE_ID=
+
+OTP:
+OTP_HASH_SECRET=
+OTP_EXPIRY_MINUTES=
+OTP_MAX_ATTEMPTS=
+OTP_RESEND_COOLDOWN_SECONDS=
+MOBILE_VERIFICATION_WINDOW_MINUTES=
+OTP_DEV_FALLBACK_ENABLED=false
+
+RAZORPAY:
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
+
+CLOUDFLARE R2:
+R2_ACCESS_KEY=
+R2_SECRET_KEY=
+R2_ENDPOINT=
+R2_PUBLIC_BASE=
+R2_BUCKET_NAME=
+
+GEMINI:
+GEMINI_API_KEY=
+GEMINI_IMAGE_MODEL=
+GEMINI_FALLBACK_MODE=
+
+OPENAI:
+OPENAI_API_KEY=
+
+SMTP:
+SMTP_EMAIL=
+SMTP_PASSWORD=
+
+FIREBASE:
+FIREBASE_PROJECT_ID=
+FIREBASE_CLIENT_EMAIL=
+FIREBASE_PRIVATE_KEY=
+
+GOOGLE MAPS:
+GOOGLE_MAPS_API_KEY=
+
+APPLICATION:
+NODE_ENV=
+PORT=
+FRONTEND_URL=
+BACKEND_PUBLIC_URL=
+
+Use only the configuration actually needed by the implementation.
+
+Do not expose private credentials in frontend environment variables.
+
+Do not reuse Kirnagram production database credentials, database names, storage buckets, sender identities or OTP templates without separate authorization and verification.
+
+All credentials must be supplied through local environment configuration or a secure secret manager.
+
+Do not ask me to paste secrets into chat.
+
+Ensure .env is excluded from Git.
+
+==================================================
+# 27. DEVELOPMENT AND IMPLEMENTATION STRATEGY
+==================================================
+
+Do not implement everything in one uncontrolled code-generation operation.
+
+Work in the following sequence.
+
+PHASE 1:
+Complete repository audit and technical architecture.
+
+PHASE 2:
+Database ER diagram, Prisma schema and migration design.
+
+PHASE 3:
+Authentication, user management and RBAC.
+
+PHASE 4:
+Rider, vehicle and garage modules.
+
+PHASE 5:
+SOS dispatch engine.
+
+PHASE 6:
+Showroom, branch, manager, supervisor and mechanic modules.
+
+PHASE 7:
+Bookings, jobs, invoices and service history.
+
+PHASE 8:
+Payments, refunds and subscriptions.
+
+PHASE 9:
+Real-time communication and push notifications.
+
+PHASE 10:
+Marketplace, spare parts and complaints.
+
+PHASE 11:
+AI integrations, analytics and admin functionality.
+
+PHASE 12:
+Frontend integration.
+
+PHASE 13:
+Security review and end-to-end testing.
+
+PHASE 14:
+Android device testing and APK generation.
+
+At the end of each phase:
+- Run tests.
+- Run TypeScript checks.
+- Run lint.
+- Run builds.
+- Verify database migrations.
+- Report actual completion status.
+- Identify remaining dependencies.
+
+Do not proceed past major database architecture decisions without presenting them for review.
+
+==================================================
+# 28. REQUIRED FIRST RESPONSE FROM YOU
+==================================================
+
+Before making major changes, inspect the existing repository and provide the following:
+
+1. Complete existing project architecture audit.
+2. Current frontend structure.
+3. Current backend structure.
+4. Existing authentication implementation assessment.
+5. Existing database implementation assessment.
+6. Exact mock/in-memory data inventory.
+7. Final backend architecture diagram.
+8. PostgreSQL database ER diagram.
+9. Complete database entity and relationship inventory.
+10. Prisma schema design.
+11. API endpoint inventory.
+12. Role and permission matrix.
+13. SOS dispatch sequence diagram.
+14. Payment and refund architecture.
+15. Third-party integration plan.
+16. Security architecture.
+17. Frontend integration plan.
+18. Android packaging plan.
+19. Implementation phases.
+20. External credentials and infrastructure dependencies.
+
+Clearly distinguish:
+
+- Already implemented and verified.
+- Partially implemented.
+- Mock or demo implementation.
+- Not implemented.
+- Requires external credentials.
+- Requires manual configuration.
+
+Do not claim anything is production-ready based only on previous reports.
+
+The architecture must be internally consistent.
+
+Do not create MongoDB collections or use MongoDB as a secondary primary database.
+
+PostgreSQL + PostGIS is the primary persistent database.
+
+Redis is for caching, queues and temporary operational state, not permanent business records.
+
+Once the architecture proposal is ready, stop and present it for review before major database migrations or destructive changes.
+
+==================================================
+# FINAL PRODUCT OBJECTIVE
+==================================================
+
+Deliver a genuine, production-oriented BIKE SOS ecosystem.
+
+It must include:
+
+- A premium Android mobile application.
+- Five distinct role-based experiences.
+- Secure authentication.
+- A real PostgreSQL backend.
+- Real-time SOS dispatch.
+- Nearby garage and showroom discovery.
+- Booking and service management.
+- Mechanic assignment and tracking.
+- Payment and refund processing.
+- Partner subscriptions.
+- Complaints and quality control.
+- Marketplace and spare parts.
+- AI Bike Doctor.
+- Admin management and analytics.
+- Push notifications.
+- Persistent data.
+- Security and auditability.
+- Complete API documentation.
+- Automated tests.
+- A working Android APK.
+
+The application must be functional end to end.
+
+A beautiful frontend with simulated backend responses is NOT an acceptable final deliverable.
+
+A backend with disconnected frontend screens is NOT an acceptable final deliverable.
+
+A generated APK without working authentication, APIs and real persistence is NOT an acceptable final deliverable.
+
+Build the actual integrated BIKE SOS product.

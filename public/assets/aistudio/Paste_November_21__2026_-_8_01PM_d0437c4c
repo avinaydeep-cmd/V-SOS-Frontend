@@ -1,0 +1,1874 @@
+# BIKE SOS — COMPLETE AI-POWERED TWO-WHEELER MOBILITY ECOSYSTEM
+## Master Product Design, UX, Functional Prototype & Application Development Prompt
+
+Act as a Principal Product Architect, Senior Mobile Application Designer, Automotive Technology UX Specialist, AI Product Engineer, and Full-Stack Application Developer.
+
+Your task is to design and build an extraordinary, premium-quality, fully interactive, mobile-first application prototype named **BIKE SOS**.
+
+This is not a simple UI design exercise. Build a complete multi-role digital ecosystem for roadside assistance, motorcycle servicing, authorised dealerships, garages, spare parts, vehicle marketplace and business administration.
+
+The product must look like a premium venture-backed automotive technology startup with a world-class user experience.
+
+Use the supplied BIKE SOS business requirements as the primary source of truth. Preserve all original business rules, pricing, user roles, operational workflows and business logic. Incorporate the additional enhancements specified below without silently changing the original business model.
+
+---
+
+# 1. PRODUCT VISION
+
+Product name: BIKE SOS
+
+Tagline: One Tap. Help Is On The Way.
+
+Business category:
+- Two-wheeler roadside assistance.
+- Motorcycle service discovery and booking.
+- Garage and dealership management.
+- Automotive marketplace.
+- Spare parts discovery.
+- AI-powered vehicle assistance.
+
+Initial launch geography: Hyderabad, Telangana, India.
+
+Primary currency: INR (₹).
+
+Primary audience:
+- Daily motorcycle and scooter riders.
+- Independent garages.
+- Authorised motorcycle showrooms.
+- Dealership service centres.
+- Spare parts shops.
+- Used two-wheeler dealers.
+- BIKE SOS platform administrators.
+
+The main objective is to connect a stranded rider to the nearest suitable garage that is actively available to accept roadside assistance.
+
+The application must also encourage regular engagement through vehicle servicing, reminders, service history, spare parts and vehicle marketplace functionality.
+
+# 2. APPLICATION ARCHITECTURE
+
+Build one unified application with separate role-based experiences.
+
+Implement the following application areas:
+
+1. Rider Mobile Application.
+2. Garage Partner Application.
+3. Authorised Showroom Manager Application.
+4. Showroom Supervisor Application.
+5. BIKE SOS Super Admin Dashboard.
+
+Additionally, include marketplace experiences for:
+- New and used two-wheelers.
+- Spare parts.
+- Vehicle selling and exchange.
+
+The application must have a consistent brand identity across all modules, but the interface must adapt to the role.
+
+IMPORTANT:
+Create a functional role-selection/demo-login screen so the client can switch between all five user experiences without needing separate deployments.
+
+Provide realistic demo credentials or one-click demo access for every role.
+
+Do not build a static presentation website. Build a real interactive application prototype with navigation, buttons, forms, tables, filters, charts, dialogs, status updates, notifications and simulated workflows.
+
+# 3. TECHNOLOGY AND IMPLEMENTATION
+
+Use a modern frontend architecture supported by Lovable.
+
+Preferred technologies:
+- React.
+- TypeScript.
+- Tailwind CSS.
+- shadcn/ui.
+- Lucide icons.
+- React Router.
+- Recharts for analytics.
+- Three.js or React Three Fiber for selected 3D elements.
+- Supabase for authentication, database and storage if available and configured.
+
+Architecture requirements:
+- Reusable components.
+- Modular role-based layouts.
+- Protected routes and role-aware navigation.
+- Centralized application state.
+- Form validation.
+- Reusable data tables.
+- Reusable modal and drawer components.
+- Responsive layouts.
+- Consistent design tokens.
+- Meaningful empty, loading, success and error states.
+
+If backend credentials are unavailable, implement a convincing frontend prototype with realistic seeded demo data and persistent local demo state.
+
+Do not leave buttons inactive or create screens that only look functional.
+
+Every important action must produce a visible and understandable result.
+
+Clearly distinguish simulated prototype operations from real external integrations.
+
+# 4. DESIGN SYSTEM — PREMIUM AUTOMOTIVE TECHNOLOGY
+
+Create an extraordinary premium automotive experience.
+
+Design inspiration:
+- High-end motorcycle brands.
+- Luxury automotive digital cockpits.
+- Modern fintech applications.
+- Advanced mobility platforms.
+- Futuristic industrial technology.
+- Premium dark-mode SaaS products.
+
+Color palette:
+
+Primary background: #101216
+Secondary background: #171A20
+Card background: #1D222A
+Primary accent: #E53935
+Secondary accent: #FF654F
+Primary text: #F5F5F5
+Secondary text: #A5A9B0
+Success: #35C98A
+Warning: #F5A623
+Error: #EF4444
+Border: #303640
+
+Typography:
+- Space Grotesk for headings.
+- Inter for interface content.
+
+Design requirements:
+
+1. Use a sophisticated dark automotive theme.
+2. Use red as the emergency and brand accent.
+3. Use elegant typography and generous spacing.
+4. Use premium glass-like surfaces selectively.
+5. Use subtle gradients and atmospheric lighting.
+6. Use refined shadows and depth.
+7. Use smooth micro-interactions.
+8. Use meaningful animations for SOS and tracking.
+9. Use clear visual hierarchy.
+10. Avoid generic template-style dashboards.
+
+## 3D VISUAL EXPERIENCE
+
+Integrate industry-specific 3D visuals.
+
+Create or use appropriate 3D assets for:
+
+- Premium sport motorcycle.
+- Motorcycle engine.
+- Engine components.
+- Motorcycle wheel.
+- Mechanical tools.
+- Motorcycle workshop.
+- Automotive parts.
+- GPS tracking visualization.
+- Roadside assistance scene.
+
+Use Three.js / React Three Fiber where appropriate.
+
+Required 3D placements:
+
+A. Rider onboarding:
+A cinematic 3D motorcycle hero scene with ambient lighting and subtle rotation.
+
+B. Rider home:
+A premium motorcycle visual that reflects the selected vehicle.
+
+C. SOS screen:
+A visually powerful emergency interface with animated red SOS pulse and a 3D roadside assistance illustration.
+
+D. AI Bike Doctor:
+An interactive motorcycle engine visualization with highlighted components where relevant.
+
+E. Marketplace:
+Premium 3D vehicle presentation and product imagery.
+
+F. Loading and empty states:
+Use tasteful automotive-themed illustrations.
+
+IMPORTANT:
+- Prioritise mobile performance.
+- Lazy-load heavy 3D assets.
+- Use compressed assets.
+- Avoid unnecessary animation.
+- Respect reduced-motion preferences.
+- Provide static image fallbacks.
+- Never sacrifice usability for visual effects.
+
+# 5. ROLE 1 — RIDER MOBILE APPLICATION
+
+Build a premium mobile-first application.
+
+Bottom navigation:
+
+- Home.
+- Service.
+- History.
+- Marketplace.
+- Profile.
+
+## 5.1 Onboarding and Authentication
+
+Create:
+
+- Welcome screen.
+- BIKE SOS branding.
+- Mobile number input.
+- OTP verification.
+- User registration.
+- Name and profile setup.
+- Preferred language selection.
+- Location permission.
+- Notification permission.
+- Terms and privacy acceptance.
+
+Support:
+- English.
+- Telugu.
+- Hindi.
+
+Implement a language switcher and demonstrate translated interface content in key screens.
+
+## 5.2 Rider Home Dashboard
+
+This is the most important screen.
+
+The first screen must immediately communicate that help is available.
+
+Layout:
+
+Top section:
+- Greeting.
+- Rider profile.
+- Notification icon.
+- Current location.
+- Location edit action.
+
+Vehicle section:
+- Selected motorcycle.
+- Brand and model.
+- Registration number.
+- Current odometer.
+- Next service due date.
+- Switch vehicle action.
+
+Main section:
+- Large animated SOS button.
+- Text: "Bike stopped? Need roadside help?"
+- Subtitle: "One tap sends your location to the nearest available garage."
+
+Below SOS:
+- Service.
+- Buy.
+- Spares.
+- Sell.
+
+Additional cards:
+- Upcoming service reminder.
+- Recent service history.
+- Recommended nearby garages.
+- AI Bike Doctor.
+- Offers and notifications.
+
+The SOS button must be the strongest visual element.
+
+## 5.3 Multiple Vehicle Management
+
+Allow riders to:
+- Add vehicles.
+- Edit vehicles.
+- Delete vehicles.
+- Set a primary vehicle.
+- Select brand.
+- Select model.
+- Enter registration number.
+- Enter manufacturing year.
+- Enter current odometer.
+- Upload vehicle image.
+- View individual service histories.
+
+Include realistic two-wheeler brands:
+- Honda.
+- Hero.
+- TVS.
+- Bajaj.
+- Royal Enfield.
+- Yamaha.
+- Suzuki.
+- KTM.
+- Ather.
+- Ola Electric.
+
+Provide sample vehicle models for each brand.
+
+## 5.4 SOS EMERGENCY WORKFLOW
+
+Implement the complete end-to-end SOS experience.
+
+This must be one of the most polished workflows in the application.
+
+Step 1: Rider presses SOS.
+
+Display:
+- Selected vehicle.
+- GPS location.
+- Current address.
+- Location accuracy.
+- Confirm emergency request.
+- Emergency assistance disclaimer.
+
+Step 2: Request creation.
+
+Display:
+- Animated SOS activation.
+- Searching nearby garages.
+- Searching within the configured service area.
+- Location-sharing status.
+- Request ID.
+- Current dispatch status.
+
+Step 3: Garage dispatch.
+
+Preserve the original business rule:
+
+Only garages that have SOS enabled can receive the request.
+
+Sort eligible garages by proximity initially.
+
+Offer each garage a 30-second acceptance window.
+
+If the garage declines or does not respond, automatically offer the request to the next eligible garage.
+
+Display:
+- Garage name.
+- Distance.
+- Estimated arrival.
+- Bike compatibility.
+- Service capability.
+- Acceptance countdown.
+- Dispatch attempts.
+
+Step 4: Garage acceptance.
+
+Display:
+- Garage details.
+- Assigned mechanic.
+- Mechanic contact option.
+- Live map.
+- Route.
+- Estimated arrival time.
+- Job status.
+
+Step 5: On-site assistance.
+
+Allow the garage to update:
+- Mechanic dispatched.
+- Mechanic on the way.
+- Mechanic arrived.
+- Inspecting vehicle.
+- Repair possible.
+- Repair completed.
+- Towing required.
+- Unable to service.
+
+Step 6: Completion.
+
+Display:
+- Assistance summary.
+- Garage distance.
+- Applicable garage charges.
+- BIKE SOS service fee.
+- Payment instructions.
+- Rating and review.
+- Service history update.
+
+Step 7: Refund logic.
+
+Preserve the original rule:
+
+The ₹50 SOS service fee must be refunded if:
+- No garage accepts the request.
+- The mechanic cannot service the bike on site.
+
+Create a refund-status screen:
+- Refund initiated.
+- Processing.
+- Refunded.
+- Failed / support required.
+
+The refund must apply to the BIKE SOS service fee, not automatically to the garage's direct service payment.
+
+Additional SOS functionality:
+- Cancel request.
+- Cancellation reason.
+- Duplicate request protection.
+- Retry dispatch.
+- Manually share location.
+- Contact support.
+- SOS incident history.
+- Share live location with a trusted contact.
+- Report an emergency or safety concern.
+
+For accidents or medical emergencies, clearly direct riders to appropriate emergency services instead of presenting a mechanical roadside assistance request as medical assistance.
+
+For the prototype, simulate the GPS and mechanic tracking using realistic Hyderabad locations and animated map markers.
+
+## 5.5 AI BIKE DOCTOR
+
+Create a premium AI-powered diagnostic assistant.
+
+Interface:
+- Chat interface.
+- Voice input.
+- Text input.
+- Image upload.
+- Selected vehicle context.
+- Previous conversation history.
+
+Example user questions:
+- My bike is not starting.
+- My engine is making unusual noise.
+- My tyre is punctured.
+- My battery is dead.
+- My bike is overheating.
+- My vehicle suddenly stopped.
+
+AI should:
+- Ask relevant follow-up questions.
+- Identify possible causes.
+- Explain possible severity.
+- Provide basic safety precautions.
+- Recommend a service category.
+- Suggest whether roadside assistance is appropriate.
+- Offer nearby garages.
+
+Do not claim definitive diagnosis from a photograph or short description.
+
+Provide a prominent "Request SOS Assistance" action.
+
+If no AI API is connected, use a clearly identified simulated diagnostic assistant with structured demo responses.
+
+## 5.6 SERVICE DISCOVERY
+
+Create a dedicated service module.
+
+Allow the rider to choose:
+
+- Authorised showroom.
+- Local garage.
+- Brand-specific showroom.
+- All-brand service centre.
+
+Filters:
+- Bike brand.
+- Service type.
+- Distance.
+- Rating.
+- Price range.
+- Open now.
+- SOS availability.
+- Spare parts availability.
+
+Preserve the original 0–50 km search radius.
+
+Display:
+- Outlet name.
+- Brand.
+- Distance.
+- Straight-line distance.
+- Road distance.
+- Rating.
+- Address.
+- Operating hours.
+- Contact.
+- Services.
+- Availability.
+- Directions.
+
+For riders with a Honda vehicle, prioritise Honda authorised showrooms while still allowing all-brand discovery.
+
+Unregistered outlets may be displayed as call-only listings where authorised by the platform.
+
+## 5.7 SERVICE BOOKING
+
+Build a complete booking workflow.
+
+Booking steps:
+
+1. Select vehicle.
+2. Select showroom or garage.
+3. Select service type.
+4. Describe the problem.
+5. Select date.
+6. Select available time.
+7. Select required spare parts.
+8. Add optional images.
+9. Confirm booking.
+10. Receive booking confirmation.
+
+Include:
+- General service.
+- Oil change.
+- Brake inspection.
+- Tyre replacement.
+- Battery replacement.
+- Engine inspection.
+- Chain maintenance.
+- Electrical repair.
+- Custom service.
+
+Add a configurable appointment capacity system.
+
+Show unavailable or fully booked time slots clearly. Do not allow booking beyond the outlet's capacity.
+
+## 5.8 SPARE PARTS REQUEST DURING BOOKING
+
+Allow customers to select parts such as:
+- Air filter.
+- Oil filter.
+- Brake pads.
+- Chain set.
+- Spark plug.
+- Engine oil.
+- Battery.
+- Tyres.
+
+Outlet responses:
+- In stock.
+- Ordered with expected date.
+- Not available.
+
+Show the parts response before the rider visits.
+
+## 5.9 VEHICLE SERVICE HISTORY
+
+Create a comprehensive vehicle-specific service history.
+
+Display:
+- Service date.
+- Garage/showroom.
+- Service category.
+- Parts replaced.
+- Labour details.
+- Service cost.
+- Odometer.
+- Invoice.
+- Technician notes.
+- Customer feedback.
+
+Include:
+- Download invoice.
+- View previous repairs.
+- Maintenance timeline.
+- Service comparison.
+- Upcoming service.
+
+## 5.10 SERVICE REMINDERS
+
+Preserve the original reminder logic:
+- Every 90 days.
+- Every 3,000 km.
+
+Make thresholds configurable by vehicle and maintenance category.
+
+Provide:
+- Push notification simulation.
+- In-app reminders.
+- Upcoming service cards.
+- Overdue notifications.
+- Book service action.
+
+## 5.11 BUY MARKETPLACE
+
+Create a premium two-wheeler marketplace.
+
+Include:
+- New motorcycles.
+- Used motorcycles.
+- Scooters.
+- Electric two-wheelers.
+
+Features:
+- Vehicle search.
+- Brand filters.
+- Model filters.
+- Price filters.
+- Location filters.
+- Year filters.
+- Kilometre filters.
+- Vehicle detail page.
+- Image gallery.
+- Seller details.
+- Contact seller.
+- Save favourites.
+- Compare vehicles.
+- Request callback.
+- Schedule test ride.
+
+Display verified seller indicators where appropriate.
+
+## 5.12 SPARES MARKETPLACE
+
+Build a spare parts discovery experience.
+
+Include:
+- Product catalogue.
+- Search.
+- Brand filter.
+- Compatible bike model.
+- Product details.
+- Product images.
+- Price.
+- Stock status.
+- Seller information.
+- Nearby shop discovery.
+- Contact shop.
+- Cart-style demo experience.
+
+Do not claim a real purchase has occurred when payment integration is not configured.
+
+## 5.13 SELL / EXCHANGE
+
+Allow a rider to list an existing vehicle.
+
+Fields:
+- Brand.
+- Model.
+- Year.
+- Registration number.
+- Kilometres driven.
+- Ownership count.
+- Expected price.
+- Vehicle condition.
+- Location.
+- Description.
+- Photographs.
+- Contact information.
+
+Include:
+- Submit listing.
+- Admin review status.
+- Approved listings.
+- Rejected listings.
+- Exchange dealer discovery.
+- Interested buyer enquiries.
+
+## 5.14 RIDER PROFILE
+
+Include:
+- Personal information.
+- Saved addresses.
+- Vehicles.
+- Language.
+- Notifications.
+- Payment preferences.
+- SOS history.
+- Service bookings.
+- Service history.
+- Favourites.
+- Support tickets.
+- Privacy settings.
+- Logout.
+
+---
+
+# 6. ROLE 2 — GARAGE PARTNER APPLICATION
+
+Build a dedicated garage dashboard optimised for mobile phones and tablets.
+
+## 6.1 Garage Authentication
+
+- Mobile OTP login.
+- Garage registration.
+- Business details.
+- Owner information.
+- Address.
+- GPS location.
+- Service categories.
+- Supported brands.
+- Supported models.
+- Operating hours.
+- Required verification documents.
+- Admin approval status.
+
+## 6.2 Garage Dashboard
+
+Show:
+- Today's SOS requests.
+- Pending requests.
+- Accepted requests.
+- Active jobs.
+- Completed jobs.
+- Today's bookings.
+- Revenue information.
+- Monthly performance.
+- Customer ratings.
+
+## 6.3 SOS Availability
+
+Include a prominent 24/7 SOS ON/OFF control.
+
+When ON:
+- Garage is eligible for new SOS requests.
+- Show incoming request alerts.
+- Show the 30-second acceptance countdown.
+
+When OFF:
+- Do not offer new SOS requests.
+
+Include operating-hour and temporary-unavailability controls.
+
+## 6.4 SOS REQUEST MANAGEMENT
+
+Display each incoming request with:
+- Rider name.
+- Vehicle.
+- Bike model.
+- GPS location.
+- Distance.
+- Problem description.
+- Estimated assistance fee.
+- Map.
+- Accept button.
+- Reject button.
+
+After accepting:
+- Assign mechanic.
+- Navigate to location.
+- Contact rider.
+- Update status.
+- Complete assistance.
+
+Simulate the automatic next-garage dispatch when requests are rejected or timed out.
+
+## 6.5 REGULAR SERVICE BOOKINGS
+
+Show:
+- Pending bookings.
+- Confirmed bookings.
+- Upcoming bookings.
+- Completed bookings.
+- Cancelled bookings.
+
+Allow:
+- Accept booking.
+- Reject booking.
+- Propose another time.
+- Reply to spare-parts requests.
+- Add estimated service charges.
+- Update job progress.
+
+## 6.6 MECHANIC MANAGEMENT
+
+Include:
+- Mechanic name.
+- Mobile number.
+- Skill category.
+- Available/busy status.
+- Assigned jobs.
+- Job history.
+
+Allow the garage manager to assign jobs to mechanics.
+
+Mechanics do not require independent application logins in the current business model.
+
+## 6.7 GARAGE OPERATIONS
+
+Include:
+- Services offered.
+- Spare parts availability.
+- Working hours.
+- Holidays.
+- Service capacity.
+- Customer records.
+- Reviews.
+- Complaints.
+- Branch information.
+
+## 6.8 SUBSCRIPTION MANAGEMENT
+
+Preserve the client's pricing:
+
+Launch garage subscription: ₹49/month.
+
+Future pricing:
+- ₹499/month.
+- ₹4,999/year.
+
+Show:
+- Current plan.
+- Plan validity.
+- Renewal date.
+- Payment history.
+- Upgrade/downgrade options.
+- Subscription status.
+
+Do not automatically charge users in demo mode.
+
+---
+
+# 7. ROLE 3 — AUTHORISED SHOWROOM MANAGER
+
+Build a professional desktop-and-mobile-responsive dashboard.
+
+Navigation:
+- Overview.
+- Pending Jobs.
+- Supervisors.
+- Branches.
+- Customers.
+- Service History.
+- Subscription.
+- Reports.
+- Settings.
+
+## 7.1 Manager Dashboard
+
+Display:
+- Total bookings.
+- Pending bookings.
+- Active jobs.
+- Waiting for parts.
+- Waiting for approval.
+- Completed jobs.
+- Today's appointments.
+- Branch performance.
+
+## 7.2 PENDING JOB MANAGEMENT
+
+Every booking should display:
+- Customer.
+- Bike model.
+- Service category.
+- Booking date.
+- Spare parts questions.
+- Customer contact.
+- Current status.
+
+Manager actions:
+- Assign to supervisor.
+- Decline job.
+- Review parts availability.
+- View booking details.
+
+## 7.3 SUPERVISOR MANAGEMENT
+
+Allow:
+- Add supervisor.
+- Edit supervisor.
+- Activate/deactivate supervisor.
+- Assign branch.
+- Set permissions.
+- View assigned jobs.
+- View performance.
+
+Preserve the original manager-to-supervisor hierarchy.
+
+## 7.4 BRANCH MANAGEMENT
+
+Each branch must have:
+- Branch name.
+- Location.
+- Address.
+- GPS coordinates.
+- Brand.
+- Subscription plan.
+- Manager.
+- Supervisors.
+- Operating hours.
+- Service capacity.
+- Status.
+
+Each branch must have its own subscription and users.
+
+## 7.5 SUBSCRIPTION PRICING
+
+Preserve the supplied pricing:
+
+Showroom branch:
+- ₹4,999/month.
+- ₹50,000/year.
+
+Includes:
+- One manager.
+- One supervisor.
+
+Extra supervisor:
+- ₹500/month.
+- ₹6,000/year.
+
+Support additional supervisors without a fixed upper limit, subject to the subscribed plan and administrative approval.
+
+Show:
+- Branch-wise billing.
+- Monthly/yearly plans.
+- Renewal date.
+- Payment status.
+- Invoices.
+- Subscription history.
+
+## 7.6 REPORTS
+
+Include:
+- Daily jobs.
+- Monthly jobs.
+- Service categories.
+- Supervisor performance.
+- Mechanic productivity.
+- Spare parts demand.
+- Customer satisfaction.
+- Branch comparisons.
+- Revenue reports.
+
+---
+
+# 8. ROLE 4 — SHOWROOM SUPERVISOR
+
+Create a simplified operational dashboard.
+
+Navigation:
+- My Jobs.
+- Mechanics.
+- Walk-ins.
+- History.
+- Profile.
+
+## 8.1 MY JOBS
+
+Display jobs assigned by the manager.
+
+Each job includes:
+- Customer.
+- Vehicle.
+- Service category.
+- Booking time.
+- Spare parts requests.
+- Current status.
+
+## 8.2 MECHANIC ASSIGNMENT
+
+Display mechanics belonging to the supervisor's assigned team.
+
+Show:
+- Mechanic name.
+- Availability.
+- Current workload.
+- Skills.
+- Assigned jobs.
+
+Allow the supervisor to assign a job to a mechanic.
+
+## 8.3 JOB STATUS WORKFLOW
+
+Preserve the original operational statuses:
+
+- Not Started.
+- In Progress.
+- Waiting for Parts.
+- Waiting for Approval.
+- Ready.
+- Completed.
+
+Additional useful statuses:
+- Inspection.
+- Quality Check.
+- Customer Approval Required.
+
+Allow:
+- Update progress.
+- Add repair notes.
+- Add spare parts requirements.
+- Upload job photographs.
+- Record completion.
+- Notify manager.
+
+Mechanics do not require separate login credentials.
+
+## 8.4 WALK-IN MANAGEMENT
+
+Allow supervisors to create walk-in jobs.
+
+Capture:
+- Customer.
+- Vehicle.
+- Service type.
+- Mechanic.
+- Parts.
+- Job status.
+
+Include walk-in jobs in branch reports.
+
+---
+
+# 9. ROLE 5 — BIKE SOS SUPER ADMIN DASHBOARD
+
+Build a premium enterprise-grade administration portal.
+
+This should feel like a real mobility operations command centre.
+
+Sidebar:
+
+- Dashboard.
+- SOS Operations.
+- Riders.
+- Garages.
+- Showrooms.
+- Branches.
+- Subscriptions.
+- Service Bookings.
+- Marketplace.
+- Spares Shops.
+- Exchange Dealers.
+- Payments.
+- Refunds.
+- Complaints.
+- Notifications.
+- Marketing.
+- Reports.
+- Team & Roles.
+- Audit Logs.
+- Settings.
+
+## 9.1 ADMIN OVERVIEW
+
+Create KPI cards:
+- Total riders.
+- Active riders.
+- Registered garages.
+- Active SOS garages.
+- Authorised showrooms.
+- Active branches.
+- Today's SOS requests.
+- Accepted SOS requests.
+- Failed SOS requests.
+- Service bookings.
+- Monthly recurring revenue.
+- Subscription renewals.
+- Customer complaints.
+
+Include charts:
+- Rider growth.
+- SOS requests over time.
+- Garage acceptance rates.
+- Booking trends.
+- Revenue by subscription type.
+- Branch performance.
+- Geographic demand.
+
+Use realistic Hyderabad demo data.
+
+## 9.2 LIVE SOS OPERATIONS
+
+Create a citywide map with:
+- Active SOS requests.
+- Available garages.
+- Accepted requests.
+- Mechanic locations.
+- Completed jobs.
+- Failed requests.
+
+Allow administrators to:
+- View request details.
+- Track dispatch attempts.
+- View acceptance time.
+- View garage availability.
+- Investigate failed dispatches.
+- Review refund status.
+- Escalate support cases.
+
+Use simulated Hyderabad map data if live maps are not configured.
+
+## 9.3 GARAGE MANAGEMENT
+
+Allow:
+- View garages.
+- Add garage.
+- Edit garage.
+- Verify garage.
+- Approve/reject applications.
+- Suspend accounts.
+- View documents.
+- View SOS performance.
+- View customer complaints.
+- Manage subscription plans.
+- Manage call-only listings.
+- Review garage ratings.
+
+## 9.4 SHOWROOM MANAGEMENT
+
+Allow:
+- Add showroom.
+- Verify showroom.
+- Manage branches.
+- Assign managers.
+- Manage supervisors.
+- View subscriptions.
+- View branch activity.
+- Manage call-only listings.
+- Suspend/reactivate branches.
+
+## 9.5 USER MANAGEMENT
+
+Include:
+- Rider profiles.
+- Garage accounts.
+- Showroom accounts.
+- Manager accounts.
+- Supervisor accounts.
+- Administrative users.
+
+Include role-based permissions and account status management.
+
+## 9.6 SUBSCRIPTION AND BILLING MANAGEMENT
+
+Create central subscription administration.
+
+Support:
+- Garage monthly plan.
+- Garage annual plan.
+- Showroom monthly plan.
+- Showroom annual plan.
+- Extra supervisor subscriptions.
+- Planned spares shop subscriptions.
+- Planned exchange dealer subscriptions.
+
+Display:
+- Active subscriptions.
+- Expired subscriptions.
+- Pending payments.
+- Renewals.
+- Failed payments.
+- Invoices.
+- Revenue analytics.
+
+Preserve the business prices specified in the original document.
+
+## 9.7 REFUND MANAGEMENT
+
+Create:
+- Refund queue.
+- Refund reason.
+- SOS request ID.
+- Rider details.
+- Fee amount.
+- Refund eligibility.
+- Processing status.
+- Payment reference.
+- Refund history.
+
+Only refund the ₹50 BIKE SOS fee under the defined eligibility conditions.
+
+## 9.8 COMPLAINT MANAGEMENT
+
+Include:
+- New complaints.
+- Open complaints.
+- Under investigation.
+- Resolved.
+- Rejected with reason.
+
+Complaint types:
+- Poor service.
+- Mechanic did not arrive.
+- Incorrect charges.
+- Spare parts issue.
+- Vehicle damage.
+- Unprofessional behaviour.
+- Other.
+
+Allow administrators to investigate complaints, request evidence and record resolution.
+
+Implement a garage quality-management workflow.
+
+Garages with repeated valid complaints should be flagged for investigation and possible suspension, consistent with the client's quality policy.
+
+## 9.9 MARKETPLACE ADMINISTRATION
+
+Manage:
+- New vehicle listings.
+- Used vehicle listings.
+- Spare parts listings.
+- Seller accounts.
+- Exchange dealer accounts.
+- Product categories.
+- Listing approvals.
+- Reported listings.
+- Featured products.
+- Promotional campaigns.
+
+## 9.10 ADMIN TEAM AND RBAC
+
+Create:
+- Super Admin.
+- Operations Admin.
+- Garage Onboarding Admin.
+- Showroom Admin.
+- Customer Support.
+- Finance Admin.
+
+Provide granular permission controls.
+
+Log critical administrative actions.
+
+## 9.11 AUDIT LOGS
+
+Display:
+- User.
+- Role.
+- Action.
+- Module.
+- Timestamp.
+- Entity.
+- Previous value.
+- Updated value.
+
+Provide filters and search.
+
+---
+
+# 10. AI-POWERED PLATFORM INTELLIGENCE
+
+Introduce AI features throughout the application without making them mandatory for basic functionality.
+
+## Rider AI
+
+- AI Bike Doctor.
+- Voice-based assistance.
+- Multilingual support.
+- Vehicle maintenance recommendations.
+- Smart service discovery.
+- Context-aware service reminders.
+
+## Garage AI
+
+- AI-assisted repair intake summary.
+- Common issue suggestions.
+- Job workload insights.
+- Parts demand recommendations.
+- Customer review summaries.
+
+## Showroom AI
+
+- Service workload prediction.
+- Spare parts demand analysis.
+- Job completion estimates.
+- Supervisor performance summaries.
+
+## Admin AI
+
+Create an AI business intelligence assistant.
+
+Example questions:
+- Which Hyderabad areas have the highest SOS demand?
+- Which garages have the lowest acceptance rate?
+- How many requests failed this month?
+- Which showrooms have the most bookings?
+- Which subscriptions are expiring?
+- What is the current monthly recurring revenue?
+- Which garages have repeated complaints?
+
+Provide:
+- Natural language query input.
+- Suggested questions.
+- Summary cards.
+- Relevant charts.
+- Recommended actions.
+
+If external AI services are unavailable, use simulated responses based on the application's demo dataset.
+
+Clearly distinguish AI-generated suggestions from verified operational facts.
+
+---
+
+# 11. NOTIFICATIONS AND COMMUNICATION
+
+Create a central notification experience.
+
+Notification types:
+- SOS request received.
+- Garage accepted.
+- Mechanic dispatched.
+- Mechanic arrived.
+- Service booking confirmed.
+- Spare parts response.
+- Service completed.
+- Payment update.
+- Refund update.
+- Service reminder.
+- Subscription expiry.
+- Complaint update.
+
+Include:
+- In-app notification centre.
+- Read/unread status.
+- Notification preferences.
+- Role-specific notifications.
+- Simulated push notification previews.
+
+Design a customer support communication interface with:
+- Call action.
+- Chat simulation.
+- Support tickets.
+- Conversation history.
+
+Do not expose private rider phone numbers unnecessarily in public-facing listings.
+
+---
+
+# 12. PAYMENTS AND FINANCIAL WORKFLOWS
+
+Implement simulated payment workflows.
+
+Preserve the original business model:
+
+SOS:
+- Rider pays ₹50 to BIKE SOS.
+- Garage receives its service payment directly.
+- First 5 km: ₹250.
+- Each additional kilometre: ₹10.
+
+Regular servicing:
+- No BIKE SOS commission.
+- Rider pays the outlet directly after checking the bike.
+
+Subscriptions:
+- Garage plans.
+- Showroom branch plans.
+- Additional supervisor plans.
+
+Include:
+- UPI.
+- Cards.
+- Payment status.
+- Transaction history.
+- Digital receipts.
+- Subscription invoices.
+- Refund tracking.
+
+Clearly show that the garage's service charges and BIKE SOS service fee are separate.
+
+Do not implement real money transfers or claim real payments have occurred without an actual payment gateway integration.
+
+---
+
+# 13. IMPORTANT BUSINESS RULES
+
+These rules must be preserved.
+
+1. Only SOS-enabled garages receive emergency requests.
+2. The nearest eligible garage is offered the request first.
+3. Each garage has a 30-second acceptance window.
+4. A rejected or unanswered request moves to the next eligible garage.
+5. If nobody accepts, the ₹50 BIKE SOS fee is refunded.
+6. If the bike cannot be serviced on site, the ₹50 BIKE SOS fee is refunded.
+7. Garage service charges are separate from the BIKE SOS fee.
+8. Garage service price is ₹250 for the first 5 km, followed by ₹10 per additional kilometre.
+9. The rider pays the garage directly.
+10. Normal service bookings have no BIKE SOS commission.
+11. Service discovery supports 0–50 km radius.
+12. Authorised brand-specific outlets should receive appropriate priority.
+13. Managers assign jobs to supervisors.
+14. Supervisors assign jobs to mechanics.
+15. Mechanics do not require independent logins in the current model.
+16. Each showroom branch has its own subscription and users.
+17. Garages are approved by the BIKE SOS administration team.
+18. Faulty work must follow the client's free rework policy.
+19. Repeated valid complaints can result in garage removal.
+20. The marketplace must support planned Buy, Spares and Sell experiences.
+
+Do not silently modify these rules.
+
+---
+
+# 14. IMPORTANT MISSING FUNCTIONALITIES TO INCLUDE
+
+Add the following production-oriented capabilities to the prototype.
+
+## Security and access
+
+- Role-based route protection.
+- Secure authentication flow.
+- Session expiry states.
+- Permission-aware navigation.
+- Profile and account management.
+- Consent and privacy screens.
+
+## SOS reliability
+
+- GPS permission denied fallback.
+- Manual location selection.
+- Poor GPS accuracy warning.
+- Duplicate request prevention.
+- Request cancellation.
+- Network interruption states.
+- No garage available state.
+- Dispatch timeout handling.
+- Retry and escalation.
+- Refund reconciliation states.
+
+## Garage quality and capacity
+
+- Service capability.
+- Vehicle compatibility.
+- Working hours.
+- Holiday management.
+- Mechanic capacity.
+- Temporary unavailability.
+- Verification status.
+- Performance monitoring.
+
+## Service operations
+
+- Appointment capacity.
+- Time-slot availability.
+- Customer approval for additional work.
+- Repair photographs.
+- Job notes.
+- Parts inventory response.
+- Completion inspection.
+- Digital invoice.
+
+## Business operations
+
+- Subscription renewal.
+- Payment failure.
+- Expiring subscriptions.
+- Customer support.
+- Complaint escalation.
+- Garage quality scoring.
+- Branch-level analytics.
+- Admin audit logs.
+
+## Data and privacy
+
+- Location sharing consent.
+- Limited exposure of personal information.
+- Vehicle registration privacy.
+- Account deletion request.
+- Data export request.
+- Terms and privacy screens.
+
+---
+
+# 15. PROTOTYPE DATA AND HYDERABAD LOCALIZATION
+
+Populate the application with realistic demo data.
+
+Use Hyderabad as the primary operating city.
+
+Use sample areas:
+- Madhapur.
+- HITEC City.
+- Gachibowli.
+- Kondapur.
+- Kukatpally.
+- Miyapur.
+- Banjara Hills.
+- Jubilee Hills.
+- Ameerpet.
+- Secunderabad.
+- Dilsukhnagar.
+- LB Nagar.
+- Mehdipatnam.
+- Uppal.
+- Begumpet.
+
+Create realistic demo garages, showrooms, riders, motorcycles, mechanics and service bookings.
+
+Use realistic vehicle brands and models.
+
+Example showroom:
+Prime Motors Showroom — Indiranagar.
+
+Example vehicles:
+- Honda Activa 6G.
+- Honda Shine.
+- Royal Enfield Classic 350.
+- TVS Apache RTR.
+- Bajaj Pulsar.
+- Yamaha FZ.
+- Suzuki Access.
+
+Generate realistic:
+- Customer names.
+- Vehicle numbers.
+- Booking dates.
+- Service records.
+- Mechanic assignments.
+- Subscription records.
+- SOS requests.
+- Ratings.
+- Refund records.
+
+Use clearly fictional demo identities and sample registration numbers.
+
+Do not use real people's personal contact information.
+
+---
+
+# 16. USER EXPERIENCE AND NAVIGATION
+
+Every role must have a logical navigation system.
+
+Rider:
+Mobile bottom navigation.
+
+Garage:
+Mobile bottom navigation with an operational dashboard.
+
+Showroom Manager:
+Responsive sidebar on desktop and compact mobile navigation.
+
+Supervisor:
+Simplified job-focused navigation.
+
+Super Admin:
+Professional enterprise sidebar.
+
+All important actions must be interactive.
+
+Examples:
+- Clicking SOS starts the emergency workflow.
+- Accepting an SOS updates its status.
+- Rejecting an SOS triggers the next dispatch attempt.
+- Assigning a supervisor updates the pending job.
+- Assigning a mechanic updates the supervisor's job.
+- Changing job status updates the manager dashboard.
+- Responding to a spare parts question updates the rider's booking.
+- Creating a booking updates the outlet dashboard.
+- Approving a garage changes its verification status.
+- Updating a subscription updates the billing view.
+- Resolving a complaint updates the complaint dashboard.
+
+Ensure related data stays consistent across different role experiences.
+
+Create a global demo mode that allows the client to switch roles and observe the same underlying demo records.
+
+---
+
+# 17. KEY SCREENS THAT MUST BE COMPLETED
+
+Do not stop after creating the landing page or dashboard.
+
+Implement all major screens.
+
+RIDER:
+1. Welcome.
+2. Login.
+3. OTP.
+4. Onboarding.
+5. Home.
+6. Vehicle management.
+7. SOS confirmation.
+8. SOS searching.
+9. SOS dispatch.
+10. Live tracking.
+11. Assistance completion.
+12. Refund.
+13. AI Bike Doctor.
+14. Service discovery.
+15. Garage detail.
+16. Booking.
+17. Spare parts selection.
+18. Booking status.
+19. Service history.
+20. Service reminders.
+21. Buy marketplace.
+22. Spares marketplace.
+23. Sell vehicle.
+24. Notifications.
+25. Profile.
+26. Support.
+
+GARAGE:
+1. Login.
+2. Registration.
+3. Verification.
+4. Dashboard.
+5. SOS availability.
+6. Incoming SOS.
+7. Accepted SOS.
+8. Active assistance.
+9. Service bookings.
+10. Spare parts responses.
+11. Mechanic management.
+12. Customer management.
+13. Performance.
+14. Subscription.
+15. Settings.
+
+SHOWROOM MANAGER:
+1. Login.
+2. Overview.
+3. Pending jobs.
+4. Job details.
+5. Supervisor assignment.
+6. Supervisor management.
+7. Branch management.
+8. Subscription.
+9. Reports.
+10. Settings.
+
+SUPERVISOR:
+1. Login.
+2. Dashboard.
+3. My jobs.
+4. Job details.
+5. Mechanic assignment.
+6. Mechanic management.
+7. Walk-in jobs.
+8. Job updates.
+9. Job history.
+
+SUPER ADMIN:
+1. Login.
+2. Overview.
+3. Live SOS operations.
+4. Rider management.
+5. Garage management.
+6. Garage verification.
+7. Showroom management.
+8. Branch management.
+9. Subscription management.
+10. Billing.
+11. Payments.
+12. Refunds.
+13. Complaints.
+14. Marketplace.
+15. Spare parts.
+16. Notifications.
+17. Marketing.
+18. Reports.
+19. AI intelligence.
+20. Team and permissions.
+21. Audit logs.
+22. Settings.
+
+---
+
+# 18. PREMIUM ANIMATION AND MICRO-INTERACTION
+
+Use animations carefully.
+
+Required experiences:
+
+- 3D motorcycle hero rotation.
+- SOS button pulse.
+- SOS activation animation.
+- Garage discovery animation.
+- 30-second acceptance countdown.
+- Map marker movement.
+- Mechanic route animation.
+- Progress indicators.
+- Service status transitions.
+- Animated dashboard metrics.
+- Smooth page transitions.
+- Skeleton loaders.
+- Elegant modal transitions.
+- Success and error feedback.
+
+Animations should be smooth and purposeful.
+
+Do not make the interface look like a gaming application.
+
+The experience should feel like a premium automotive technology product.
+
+---
+
+# 19. DEMO MODE AND END-TO-END TEST SCENARIOS
+
+Create a complete interactive demonstration mode.
+
+Provide a role selector with:
+- Rider.
+- Garage.
+- Showroom Manager.
+- Supervisor.
+- Super Admin.
+
+Include preloaded demo accounts or one-click access.
+
+Create the following demonstrable scenarios.
+
+SCENARIO 1 — COMPLETE SOS FLOW
+
+1. Rider selects Honda Activa.
+2. Rider presses SOS.
+3. GPS location is obtained or simulated.
+4. Nearby garages are listed.
+5. First garage receives a 30-second countdown.
+6. First garage rejects the request.
+7. Second garage receives the request.
+8. Second garage accepts.
+9. Rider sees mechanic tracking.
+10. Garage updates arrival.
+11. Mechanic completes the assistance.
+12. Rider sees separate fee details.
+13. Rider rates the service.
+14. Vehicle service history is updated.
+
+SCENARIO 2 — FAILED SOS AND REFUND
+
+1. Rider requests SOS.
+2. All eligible garages reject or time out.
+3. System marks dispatch unsuccessful.
+4. ₹50 refund eligibility is established.
+5. Rider sees refund status.
+6. Admin sees the refund record.
+
+SCENARIO 3 — REGULAR SERVICE BOOKING
+
+1. Rider chooses a vehicle.
+2. Searches nearby authorised showrooms.
+3. Selects an outlet.
+4. Selects service.
+5. Requests spare parts.
+6. Books an available slot.
+7. Showroom manager sees the booking.
+8. Manager assigns a supervisor.
+9. Supervisor assigns a mechanic.
+10. Job moves through service statuses.
+11. Customer approves additional work.
+12. Job is completed.
+13. Rider sees the updated history.
+
+SCENARIO 4 — GARAGE MANAGEMENT
+
+1. Garage registers.
+2. Admin verifies the garage.
+3. Garage activates SOS.
+4. Garage receives an emergency request.
+5. Garage accepts.
+6. Garage assigns a mechanic.
+7. Garage completes the assistance.
+8. Dashboard metrics update.
+
+SCENARIO 5 — SHOWROOM MANAGEMENT
+
+1. Manager receives a pending booking.
+2. Manager assigns supervisor.
+3. Supervisor assigns mechanic.
+4. Mechanic progress is updated by supervisor.
+5. Manager sees the updated job.
+6. Customer receives a completion notification.
+
+SCENARIO 6 — ADMIN OPERATIONS
+
+1. Admin logs in.
+2. Views platform analytics.
+3. Reviews a new garage application.
+4. Approves the garage.
+5. Views live SOS operations.
+6. Investigates a failed request.
+7. Reviews refund eligibility.
+8. Resolves a complaint.
+9. Views subscription revenue.
+
+SCENARIO 7 — MARKETPLACE
+
+1. Rider opens Buy.
+2. Filters used vehicles.
+3. Views vehicle details.
+4. Saves favourite.
+5. Contacts seller.
+
+SCENARIO 8 — VEHICLE SELLING
+
+1. Rider creates vehicle listing.
+2. Uploads photos.
+3. Submits for review.
+4. Admin approves listing.
+5. Listing appears in marketplace.
+
+---
+
+# 20. QUALITY AND DELIVERY REQUIREMENTS
+
+The final output must be a complete, cohesive, high-fidelity, interactive application prototype.
+
+Quality expectations:
+
+- Extraordinary visual quality.
+- Premium automotive branding.
+- Responsive mobile layouts.
+- Complete role-based navigation.
+- Consistent component design.
+- Realistic sample data.
+- Functional forms.
+- Working search and filters.
+- Working modals and dialogs.
+- Interactive maps or simulated map experience.
+- Functional SOS lifecycle.
+- Consistent shared demo state.
+- Functional subscription views.
+- Functional booking lifecycle.
+- Functional job assignments.
+- Functional complaint and refund flows.
+- Interactive charts.
+- 3D industry-specific visuals.
+- AI assistant experiences.
+- Proper empty and error states.
+
+Avoid:
+- Generic admin templates.
+- Static buttons.
+- Dead-end screens.
+- Repeated placeholder cards.
+- Lorem ipsum.
+- Unrealistic dummy business data.
+- Overloaded screens.
+- Unnecessary animations.
+- Fake claims about actual payment or GPS integrations.
+
+Before declaring completion:
+
+1. Review all five role experiences.
+2. Check every navigation route.
+3. Test every major button.
+4. Test the complete SOS workflow.
+5. Test failed SOS and refund workflow.
+6. Test booking and supervisor assignment.
+7. Test mechanic job updates.
+8. Test admin approval.
+9. Test subscription screens.
+10. Test mobile responsiveness.
+11. Check desktop dashboards.
+12. Check that shared demo data updates consistently.
+13. Check browser console for errors.
+14. Fix incomplete interactions.
+
+---
+
+# 21. FINAL PRODUCT EXPECTATION
+
+The finished BIKE SOS prototype must look like a real premium automotive technology startup preparing for its Hyderabad market launch.
+
+It should be impressive enough to demonstrate to:
+- The founder.
+- Investors.
+- Garages.
+- Authorised dealerships.
+- Business partners.
+- Potential customers.
+
+The first impression should be powerful.
+
+The SOS workflow should be exceptionally intuitive.
+
+The garage and showroom workflows should be operationally convincing.
+
+The admin dashboard should provide complete business visibility.
+
+The marketplace should feel commercially ready.
+
+The AI features should feel useful rather than decorative.
+
+The 3D elements should communicate the motorcycle and automotive industry identity.
+
+Most importantly, all roles must work together through a consistent, realistic, interactive demo environment.
+
+**Do not deliver only a landing page, a static dashboard or a few sample screens. Build the complete BIKE SOS multi-role product prototype, with all the specified modules and end-to-end demonstrable workflows.**
+
+Start by establishing the design system and application architecture, then implement the shared demo data and role-based experiences. Prioritise the complete SOS lifecycle and service booking lifecycle before polishing secondary marketplace and analytics experiences.
+
+Deliver the strongest possible version of BIKE SOS.
