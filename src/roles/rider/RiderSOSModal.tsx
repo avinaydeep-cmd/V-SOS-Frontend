@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,12 +12,14 @@ import {
   Star,
   Wallet,
 } from 'lucide-react';
-import { haversineKm, useAppState } from '../../context/AppStateContext';
+import { haversineKm, roadDistanceKm, useAppState } from '../../context/AppStateContext';
 import { HYDERABAD_AREAS, IMAGES } from '../../data/seedData';
 import { nativeBridge } from '../../services/nativeBridge';
 import { BottomSheet } from '../../components/mobile/BottomSheet';
 import { HyderabadMap } from '../../components/maps/HyderabadMap';
 import { Motorcycle3D } from '../../components/three/Motorcycle3D';
+import { apiClient } from '../../services/apiClient';
+import { openRazorpayCheckout, RazorpayPaymentResponse } from '../../services/razorpayCheckout';
 
 interface RiderSOSModalProps {
   open: boolean;
@@ -33,6 +35,14 @@ const QUICK_ISSUES = [
   'Engine overheating',
 ];
 
+function createSosIdempotencyKey(): string {
+  const identifier =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  return `sos-${identifier}`;
+}
+
 export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
   open,
   onClose,
@@ -44,7 +54,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
     selectedVehicleId,
     riderProfile,
     setRiderArea,
-    updateRiderProfile,
+    updateRiderLocation,
     outlets,
     sosRequests,
     activeRiderSOS,
@@ -65,6 +75,21 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
   const [ratingVal, setRatingVal] = useState(5);
   const [reviewText, setReviewText] = useState('');
   const [sharedToast, setSharedToast] = useState(false);
+  const [sosQuote, setSosQuote] = useState<{
+    riderSosFeeInr: number;
+    roadDistanceKm: number;
+    garageBaseFeeInr: number;
+    extraKmBilled: number;
+    extraKmFeeInr: number;
+    totalGarageFeeInr: number;
+    estimatedEtaMinutes: number;
+  } | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const paymentAttemptKey = useRef<string | null>(null);
+  const paymentSuccess = useRef<RazorpayPaymentResponse | null>(null);
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
   const latestRiderSOS =
@@ -74,8 +99,132 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
     ? outlets.find((o) => o.id === latestRiderSOS.currentGarageId)
     : undefined;
 
-  const handleConfirmSOS = () => {
-    createSOSRequest(issue.trim() || 'Roadside mechanical breakdown', paymentMethod);
+  const nearestSosGarage = useMemo(
+    () =>
+      outlets
+        .filter((outlet) => outlet.type === 'garage' && outlet.sosEnabled && outlet.verificationStatus === 'approved')
+        .map((outlet) => ({
+          outlet,
+          roadDistance: roadDistanceKm(haversineKm(riderProfile.lat, riderProfile.lng, outlet.lat, outlet.lng)),
+        }))
+        .sort((a, b) => a.roadDistance - b.roadDistance)[0],
+    [outlets, riderProfile.lat, riderProfile.lng]
+  );
+  const sosFeeLabel = demoMode
+    ? '₹50'
+    : sosQuote
+      ? `₹${sosQuote.riderSosFeeInr}`
+      : quoteLoading
+        ? 'Loading quote'
+        : 'Quote unavailable';
+
+  useEffect(() => {
+    if (!open || demoMode) return;
+    setSosQuote(null);
+    if (!nearestSosGarage) {
+      setQuoteLoading(false);
+      setQuoteError(null);
+      return;
+    }
+    let active = true;
+    setQuoteLoading(true);
+    setQuoteError(null);
+    setSosQuote(null);
+    apiClient
+      .getSosQuote(nearestSosGarage.roadDistance)
+      .then(({ quote }) => {
+        if (active) setSosQuote(quote);
+      })
+      .catch((error: unknown) => {
+        if (active) setQuoteError(error instanceof Error ? error.message : 'Unable to load SOS pricing.');
+      })
+      .finally(() => {
+        if (active) setQuoteLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, demoMode, nearestSosGarage]);
+
+  const handleConfirmSOS = async () => {
+    if (paymentBusy) return;
+    setPaymentBusy(true);
+    setPaymentError(null);
+    try {
+      const issueSummary = issue.trim() || 'Roadside mechanical breakdown';
+      if (demoMode) {
+        await createSOSRequest(issueSummary, paymentMethod);
+        return;
+      }
+
+      if (!sosQuote) throw new Error('Wait for the server SOS fee quote before continuing.');
+      const idempotencyKey = paymentAttemptKey.current || createSosIdempotencyKey();
+      paymentAttemptKey.current = idempotencyKey;
+      const { payment, razorpayOrder } = await apiClient.createPaymentOrder({
+        purpose: 'SOS_FEE',
+        referenceId: idempotencyKey,
+        idempotencyKey: `sos-fee-${idempotencyKey}`,
+      });
+
+      if (payment.purpose !== 'SOS_FEE' || payment.referenceId !== idempotencyKey) {
+        throw new Error('The payment response does not match this SOS request.');
+      }
+
+      if (payment.status !== 'CAPTURED') {
+        let response = paymentSuccess.current;
+        if (!response) {
+          if (!razorpayOrder) throw new Error('Razorpay did not return checkout details.');
+          if (
+            razorpayOrder.orderId !== payment.razorpayOrderId ||
+            razorpayOrder.amountPaise !== payment.amountInr * 100 ||
+            razorpayOrder.currency !== payment.currency
+          ) {
+            throw new Error('Razorpay checkout details do not match the stored payment.');
+          }
+          if (payment.amountInr !== sosQuote.riderSosFeeInr) {
+            const latestQuote = await apiClient.getSosQuote(nearestSosGarage?.roadDistance || 5);
+            setSosQuote(latestQuote.quote);
+            paymentAttemptKey.current = null;
+            throw new Error('The SOS fee changed. Review the updated quote before paying.');
+          }
+          response = await openRazorpayCheckout({
+            key: razorpayOrder.keyId,
+            amount: razorpayOrder.amountPaise,
+            currency: razorpayOrder.currency,
+            orderId: razorpayOrder.orderId,
+            name: 'BIKE SOS',
+            customerName: riderProfile.name,
+            phone: riderProfile.phone,
+            referenceId: idempotencyKey,
+          });
+          if (response.razorpay_order_id !== razorpayOrder.orderId) {
+            throw new Error('The payment response does not match the Razorpay order.');
+          }
+          paymentSuccess.current = response;
+        }
+
+        const verification = await apiClient.verifyPayment({
+          paymentId: payment.id,
+          razorpayOrderId: response.razorpay_order_id,
+          razorpayPaymentId: response.razorpay_payment_id,
+          razorpaySignature: response.razorpay_signature,
+        });
+        if (verification.payment.status !== 'CAPTURED') {
+          throw new Error('Razorpay has not confirmed the SOS payment.');
+        }
+      }
+
+      await createSOSRequest(issueSummary, paymentMethod, {
+        paymentId: payment.id,
+        idempotencyKey,
+      });
+      paymentAttemptKey.current = null;
+      paymentSuccess.current = null;
+    } catch (error) {
+      setPaymentError(error instanceof Error ? error.message : 'Unable to complete SOS payment.');
+    } finally {
+      setPaymentBusy(false);
+    }
   };
 
   const handleAcquireGPS = async () => {
@@ -91,8 +240,18 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
       area: a,
       dist: haversineKm(res.lat!, res.lng!, a.lat, a.lng),
     })).sort((a, b) => a.dist - b.dist)[0];
-    if (nearest) setRiderArea(nearest.area.name);
-    updateRiderProfile({ gpsAccuracy: res.accuracy || 12 });
+    const area = nearest?.area.name || riderProfile.area;
+    try {
+      await updateRiderLocation({
+        area,
+        lat: res.lat!,
+        lng: res.lng!,
+        accuracy: res.accuracy || 12,
+      });
+    } catch (error) {
+      setGpsStatusMsg(error instanceof Error ? `GPS was acquired but could not be saved: ${error.message}` : 'GPS was acquired but could not be saved.');
+      return;
+    }
     setGpsStatusMsg(`GPS confirmed (±${res.accuracy || 12}m) near ${nearest?.area.name || riderProfile.area}.`);
   };
 
@@ -217,40 +376,73 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                   Transparent SOS Pricing
                 </span>
                 <span className="text-[11px] font-semibold text-[var(--success)]">
-                  {demoMode ? 'Demo Payment Simulation' : 'Pre-Verified Pricing'}
+                  {demoMode ? 'Demo Payment Simulation' : 'Backend pricing quote'}
                 </span>
               </div>
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--text-secondary)]">BIKE SOS Dispatch &amp; Tracking Fee</span>
-                  <span className="font-mono-num font-bold text-[var(--text-primary)]">₹50</span>
+                  <span className="font-mono-num font-bold text-[var(--text-primary)]">{sosFeeLabel}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--text-secondary)]">Garage Visit (paid directly to garage)</span>
-                  <span className="font-mono-num text-[var(--text-primary)]">₹250 (first 5 km) + ₹10/km</span>
+                  <span className="font-mono-num text-[var(--text-primary)]">
+                    {sosQuote
+                      ? `₹${sosQuote.garageBaseFeeInr} + ₹${sosQuote.extraKmFeeInr} extra · ₹${sosQuote.totalGarageFeeInr} total`
+                      : demoMode
+                        ? '₹250 base + distance charge'
+                        : quoteLoading
+                          ? 'Loading quote...'
+                          : 'Unavailable'}
+                  </span>
                 </div>
+                {sosQuote && (
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Estimate for {sosQuote.roadDistanceKm} km · approximately {sosQuote.estimatedEtaMinutes} min.
+                    Final route may differ based on the dispatched garage.
+                  </p>
+                )}
+                {!demoMode && quoteError && (
+                  <p className="text-[11px] text-[var(--danger)]" role="alert">
+                    Unable to load the server quote: {quoteError}
+                  </p>
+                )}
+                {!demoMode && !nearestSosGarage && (
+                  <p className="text-[11px] text-[var(--warning)]">
+                    No verified SOS-enabled garage is currently available for a distance estimate.
+                  </p>
+                )}
                 <p className="text-[11px] text-[var(--text-secondary)] pt-1.5 border-t border-[var(--border)]">
-                  The ₹50 BIKE SOS fee is automatically refunded if no garage accepts or if the mechanic cannot service your bike on-site.
+                  Eligible fees are recorded for refund processing if no garage accepts or the mechanic cannot service your bike on-site.
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                {(['UPI', 'Card'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setPaymentMethod(m)}
-                    className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-semibold min-h-[44px] ${
-                      paymentMethod === m
-                        ? 'border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]'
-                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <Wallet className="w-3.5 h-3.5" />
-                    <span>Pay ₹50 via {m}</span>
-                  </button>
-                ))}
-              </div>
+              {demoMode ? (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {(['UPI', 'Card'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPaymentMethod(m)}
+                      className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-semibold min-h-[44px] ${
+                        paymentMethod === m
+                          ? 'border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]'
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>Demo {m} Payment</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--text-secondary)]">
+                  Pay securely with UPI, card, or other available methods. SOS dispatch starts only after the backend verifies payment.
+                </p>
+              )}
+              {paymentError && (
+                <p className="text-xs text-[var(--danger)]" role="alert">{paymentError}</p>
+              )}
             </div>
 
             {!selectedVehicle && (
@@ -261,11 +453,19 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
 
             <button
               type="button"
-              disabled={!selectedVehicle}
-              onClick={handleConfirmSOS}
+              disabled={
+                !selectedVehicle ||
+                paymentBusy ||
+                (!demoMode && (!sosQuote || quoteLoading || Boolean(quoteError)))
+              }
+              onClick={() => void handleConfirmSOS()}
               className="w-full h-12 rounded-2xl bg-gradient-to-r from-[#D92732] to-[#A91F29] text-sm font-bold text-white shadow-lg disabled:opacity-50"
             >
-              Confirm &amp; Send SOS Now (₹50)
+              {paymentBusy
+                ? 'Processing secure payment...'
+                : demoMode
+                  ? `Confirm & Send SOS Now (${sosFeeLabel})`
+                  : `Pay ${sosFeeLabel} & Send SOS`}
             </button>
           </>
         )}
@@ -571,7 +771,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    ₹50 BIKE SOS Fee Refund Tracker
+                    BIKE SOS Fee Refund Tracker
                   </span>
                   <span className="font-mono-num text-xs font-bold text-[var(--success)] uppercase">
                     {latestRiderSOS.refundStatus.replace(/_/g, ' ')}
@@ -598,7 +798,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                   })}
                 </div>
                 <p className="text-[11px] text-[var(--text-secondary)]">
-                  Only the ₹50 BIKE SOS fee is covered by automatic refund. Direct garage service charges are not charged if unserviced.
+                  Eligible BIKE SOS fees are recorded for refund processing if the job is unserviceable. Direct garage charges are handled separately.
                 </p>
               </div>
 

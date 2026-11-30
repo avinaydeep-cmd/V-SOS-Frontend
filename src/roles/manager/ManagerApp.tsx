@@ -26,9 +26,12 @@ import { useTheme } from '../../context/ThemeContext';
 import { RequestedSpare } from '../../types/bikesos';
 import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
+import { BranchCapacitySettings } from '../../components/partner/BranchCapacitySettings';
+import { BranchScheduleSettings } from '../../components/partner/BranchScheduleSettings';
+import { BranchServiceCatalogSettings } from '../../components/partner/BranchServiceCatalogSettings';
 
 type ManagerTab = 'overview' | 'jobs' | 'team' | 'branches' | 'profile';
-type ProfileSub = 'subscription' | 'reports' | 'settings';
+type ProfileSub = 'subscription' | 'reports' | 'services' | 'settings';
 
 export const ManagerApp: React.FC = () => {
   const {
@@ -45,8 +48,13 @@ export const ManagerApp: React.FC = () => {
     updateSupervisor,
     history,
     invoices,
-    updateOutletSubscription,
+    subscriptionPlans,
+    purchaseOutletSubscription,
     updateOutlet,
+    saveOutletSchedule,
+    saveOutletCapacity,
+    createOutletService,
+    updateOutletService,
     logout,
   } = useAppState();
   const { resolvedTheme } = useTheme();
@@ -65,6 +73,9 @@ export const ManagerApp: React.FC = () => {
   const [supSaving, setSupSaving] = useState(false);
   const [supFeedback, setSupFeedback] = useState<string | null>(null);
   const [supError, setSupError] = useState<string | null>(null);
+  const [supervisorStatusSavingId, setSupervisorStatusSavingId] = useState<string | null>(null);
+  const [supervisorStatusError, setSupervisorStatusError] = useState<string | null>(null);
+  const [subscriptionSavingId, setSubscriptionSavingId] = useState<string | null>(null);
 
   if (!branch) {
     return (
@@ -101,9 +112,26 @@ export const ManagerApp: React.FC = () => {
   const completedJobs = branchBookings.filter((b) => b.status === 'completed');
 
   const branchSupervisors = supervisors.filter((s) => s.branchId === branch.id);
-  const extraSups = Math.max(0, branchSupervisors.filter((s) => s.active).length - 1);
-  const monthlyBranchTotal = 4999 + extraSups * 500;
-  const yearlyBranchTotal = 50000 + extraSups * 6000;
+  const extraSupervisors = branchSupervisors.filter((supervisor) => supervisor.isExtraSeat);
+  const extraSups = extraSupervisors.length;
+  const monthlyBranchPlan = subscriptionPlans.find(
+    (plan) => plan.ownerType === 'SHOWROOM_BRANCH' && plan.cadence === 'MONTHLY'
+  );
+  const yearlyBranchPlan = subscriptionPlans.find(
+    (plan) => plan.ownerType === 'SHOWROOM_BRANCH' && plan.cadence === 'YEARLY'
+  );
+  const monthlyExtraPlan = subscriptionPlans.find(
+    (plan) => plan.ownerType === 'EXTRA_SUPERVISOR' && plan.cadence === 'MONTHLY'
+  );
+  const yearlyExtraPlan = subscriptionPlans.find(
+    (plan) => plan.ownerType === 'EXTRA_SUPERVISOR' && plan.cadence === 'YEARLY'
+  );
+  const monthlyBranchTotal =
+    (monthlyBranchPlan?.priceInr || 0) + extraSups * (monthlyExtraPlan?.priceInr || 0);
+  const yearlyBranchTotal =
+    (yearlyBranchPlan?.priceInr || 0) + extraSups * (yearlyExtraPlan?.priceInr || 0);
+  const selectedBranchPlan = billingCadence === 'Monthly' ? monthlyBranchPlan : yearlyBranchPlan;
+  const selectedExtraPlan = billingCadence === 'Monthly' ? monthlyExtraPlan : yearlyExtraPlan;
 
   const branchInvoices = invoices.filter((inv) => inv.outletId === branch.id);
   const branchHistory = history.filter((h) => h.outletName === branch.name);
@@ -437,9 +465,12 @@ export const ManagerApp: React.FC = () => {
                   className="h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] font-bold text-white disabled:opacity-60"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{supSaving ? 'Creating...' : 'Create Supervisor (+₹500/mo)'}</span>
+                  <span>{supSaving ? 'Creating...' : 'Create Supervisor'}</span>
                 </button>
               </div>
+              <p className="text-[10px] text-[var(--text-secondary)]">
+                Extra supervisor licenses are purchased separately at the current plan price.
+              </p>
               {supError && (
                 <div className="rounded-xl border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2 text-[var(--danger)] font-medium">
                   {supError}
@@ -454,6 +485,11 @@ export const ManagerApp: React.FC = () => {
             </form>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {supervisorStatusError && (
+                <p role="alert" className="md:col-span-2 text-xs text-[var(--danger)]">
+                  {supervisorStatusError}
+                </p>
+              )}
               {branchSupervisors.map((sup) => (
                 <div
                   key={sup.id}
@@ -468,14 +504,31 @@ export const ManagerApp: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => updateSupervisor(sup.id, { active: !sup.active })}
+                      disabled={supervisorStatusSavingId === sup.id}
+                      onClick={async () => {
+                        setSupervisorStatusSavingId(sup.id);
+                        setSupervisorStatusError(null);
+                        try {
+                          await updateSupervisor(sup.id, { active: !sup.active });
+                        } catch (error) {
+                          setSupervisorStatusError(
+                            error instanceof Error ? error.message : 'Unable to update supervisor status.'
+                          );
+                        } finally {
+                          setSupervisorStatusSavingId(null);
+                        }
+                      }}
                       className={`rounded-xl px-3 py-1.5 text-xs font-bold min-h-[36px] ${
                         sup.active
                           ? 'bg-[var(--success)]/12 text-[var(--success)]'
                           : 'bg-[var(--danger)]/12 text-[var(--danger)]'
-                      }`}
+                      } disabled:opacity-50`}
                     >
-                      {sup.active ? 'Active' : 'Inactive'}
+                      {supervisorStatusSavingId === sup.id
+                        ? 'Saving...'
+                        : sup.active
+                          ? 'Active'
+                          : 'Inactive'}
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)] font-mono-num">
@@ -600,20 +653,21 @@ export const ManagerApp: React.FC = () => {
           </div>
         )}
 
-        {/* PROFILE TAB (Subscription, Reports, Settings, Theme, Logout) */}
+        {/* PROFILE TAB (Subscription, Reports, Services, Settings, Theme, Logout) */}
         {tab === 'profile' && (
           <div className="space-y-4">
-            <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
+            <div className="flex items-center gap-1 overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
               {[
                 { id: 'subscription', label: 'Subscription', icon: CreditCard },
                 { id: 'reports', label: 'Reports', icon: FileBarChart },
+                { id: 'services', label: 'Services', icon: Settings },
                 { id: 'settings', label: 'Settings', icon: Settings },
               ].map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => setProfileSub(s.id as ProfileSub)}
-                  className={`flex-1 rounded-xl py-2 text-xs font-semibold min-h-[40px] ${
+                  className={`flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold min-h-[40px] ${
                     profileSub === s.id
                       ? 'bg-[var(--primary)] text-white'
                       : 'text-[var(--text-secondary)]'
@@ -623,6 +677,18 @@ export const ManagerApp: React.FC = () => {
                 </button>
               ))}
             </div>
+
+            {profileSub === 'services' && (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+                <BranchServiceCatalogSettings
+                  services={branch.serviceCatalog || []}
+                  onCreate={(service) => createOutletService(branch.id, service)}
+                  onUpdate={(serviceId, patch) =>
+                    updateOutletService(branch.id, serviceId, patch)
+                  }
+                />
+              </div>
+            )}
 
             {profileSub === 'subscription' && (
               <div className="space-y-4">
@@ -652,51 +718,103 @@ export const ManagerApp: React.FC = () => {
                       Showroom Plan (1 Manager + 1 Supervisor)
                     </span>
                     <span className="font-mono-num font-semibold text-[var(--text-primary)]">
-                      {billingCadence === 'Monthly' ? '₹4,999 / mo' : '₹50,000 / yr'}
+                      {selectedBranchPlan
+                        ? `₹${selectedBranchPlan.priceInr.toLocaleString('en-IN')} / ${billingCadence === 'Monthly' ? 'mo' : 'yr'}`
+                        : 'Unavailable'}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-secondary)]">
-                      Extra Supervisors ({extraSups} × {billingCadence === 'Monthly' ? '₹500/mo' : '₹6,000/yr'})
+                      Extra Supervisors ({extraSups} ×{' '}
+                      {selectedExtraPlan
+                        ? `₹${selectedExtraPlan.priceInr.toLocaleString('en-IN')}/${billingCadence === 'Monthly' ? 'mo' : 'yr'}`
+                        : 'unavailable'}
+                      )
                     </span>
                     <span className="font-mono-num font-semibold text-[var(--text-primary)]">
-                      ₹{(extraSups * (billingCadence === 'Monthly' ? 500 : 6000)).toLocaleString('en-IN')}
+                      ₹{(extraSups * (selectedExtraPlan?.priceInr || 0)).toLocaleString('en-IN')}
                     </span>
                   </div>
                   <div className="flex justify-between pt-3 border-t border-[var(--border)] text-base font-bold">
-                    <span>Branch Total</span>
+                    <span>Estimated total including seats</span>
                     <span className="font-mono-num text-[var(--success)]">
                       ₹{(billingCadence === 'Monthly' ? monthlyBranchTotal : yearlyBranchTotal).toLocaleString('en-IN')}
                     </span>
                   </div>
+                  <p className="text-[var(--text-secondary)]">
+                    Extra supervisor licenses are purchased separately below; this total is not charged in one checkout.
+                  </p>
                   <button
                     type="button"
-                    onClick={() =>
-                      updateOutletSubscription(
-                        branch.id,
-                        billingCadence === 'Monthly' ? 'showroom_monthly_4999' : 'showroom_yearly_50000',
-                        billingCadence === 'Monthly' ? monthlyBranchTotal : yearlyBranchTotal,
-                        billingCadence
-                      )
-                    }
-                    className="w-full h-11 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
+                    disabled={!selectedBranchPlan || subscriptionSavingId !== null}
+                    onClick={() => {
+                      if (!selectedBranchPlan) return;
+                      setSubscriptionSavingId('branch');
+                      void purchaseOutletSubscription(branch.id, selectedBranchPlan).finally(() =>
+                        setSubscriptionSavingId(null)
+                      );
+                    }}
+                    className="w-full h-11 rounded-xl bg-[var(--primary)] text-xs font-bold text-white disabled:opacity-50"
                   >
-                    Activate {billingCadence} Plan
+                    {subscriptionSavingId === 'branch'
+                      ? 'Opening secure checkout…'
+                      : `${branch.subscriptionStatus === 'active' ? 'Renew / Switch' : 'Purchase'} ${billingCadence} Base Plan · ₹${selectedBranchPlan?.priceInr.toLocaleString('en-IN') || '—'}`}
                   </button>
+                  <p className="text-[var(--text-secondary)]">
+                    Payments are one-time. The branch renews manually after the displayed renewal date.
+                  </p>
                 </div>
+
+                {extraSupervisors.length > 0 && (
+                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2 text-xs">
+                    <div className="font-bold text-[var(--text-primary)]">Extra Supervisor Licenses</div>
+                    {extraSupervisors.map((supervisor) => (
+                      <div
+                        key={supervisor.id}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5"
+                      >
+                        <div>
+                          <div className="font-semibold text-[var(--text-primary)]">{supervisor.name}</div>
+                          <div className="text-[var(--text-secondary)]">
+                            {supervisor.subscriptionStatus === 'active' ? 'License active' : 'License not active'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!selectedExtraPlan || subscriptionSavingId !== null}
+                          onClick={() => {
+                            if (!selectedExtraPlan) return;
+                            setSubscriptionSavingId(supervisor.id);
+                            void purchaseOutletSubscription(branch.id, selectedExtraPlan, supervisor.id).finally(() =>
+                              setSubscriptionSavingId(null)
+                            );
+                          }}
+                          className="min-h-9 rounded-lg bg-[var(--primary)] px-3 text-[10px] font-bold text-white disabled:opacity-50"
+                        >
+                          {subscriptionSavingId === supervisor.id
+                            ? 'Opening checkout…'
+                            : `${supervisor.subscriptionStatus === 'active' ? 'Renew' : 'Purchase'} ${billingCadence} License`}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2 text-xs">
                   <div className="font-bold text-[var(--text-primary)]">Branch Invoices</div>
+                  {branchInvoices.length === 0 && (
+                    <p className="text-[var(--text-secondary)]">No subscription invoices yet.</p>
+                  )}
                   {branchInvoices.map((inv) => (
                     <div
                       key={inv.id}
                       className="flex justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5"
                     >
                       <span>
-                        {inv.id} · {inv.planName}
+                        {inv.id} · {inv.planName} · {inv.date}
                       </span>
                       <span className="font-mono-num font-bold text-[var(--success)]">
-                        ₹{inv.amount.toLocaleString('en-IN')} · {inv.status}
+                        ₹{inv.amount.toLocaleString('en-IN')} · {inv.status} · renews {inv.renewalDate}
                       </span>
                     </div>
                   ))}
@@ -736,32 +854,18 @@ export const ManagerApp: React.FC = () => {
                 <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
                   Branch Settings &amp; Appearance
                 </h3>
-                <div>
-                  <label className="block text-[var(--text-secondary)] font-medium mb-1">
-                    Operating Hours
-                  </label>
-                  <input
-                    type="text"
-                    value={branch.operatingHours}
-                    onChange={(e) => updateOutlet(branch.id, { operatingHours: e.target.value })}
-                    className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[var(--text-secondary)] font-medium mb-1">
-                    Appointment Capacity Per Slot
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={12}
-                    value={branch.capacityPerSlot}
-                    onChange={(e) =>
-                      updateOutlet(branch.id, { capacityPerSlot: Number(e.target.value) || 2 })
-                    }
-                    className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
-                  />
-                </div>
+                <BranchScheduleSettings
+                  workingHours={branch.workingHours}
+                  slotIntervalMins={branch.slotIntervalMins}
+                  onSave={(workingHours, slotIntervalMins) =>
+                    saveOutletSchedule(branch.id, workingHours, slotIntervalMins)
+                  }
+                />
+                <BranchCapacitySettings
+                  capacityPerSlot={branch.capacityPerSlot}
+                  maxCapacity={12}
+                  onSave={(slotsPerWindow) => saveOutletCapacity(branch.id, slotsPerWindow)}
+                />
                 <div className="pt-2 border-t border-[var(--border)] space-y-2">
                   <div className="font-semibold text-[var(--text-primary)]">App Theme</div>
                   <ThemeSwitcherControl />

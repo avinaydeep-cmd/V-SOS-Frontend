@@ -782,7 +782,7 @@ export const LoginScreen: React.FC = () => {
             <>
               <p>
                 <strong className="text-[var(--text-primary)]">1. Emergency Roadside Dispatch:</strong>{' '}
-                BIKE SOS charges a ₹50 platform dispatch fee, automatically refunded if no SOS-enabled garage accepts or if the mechanic cannot service your two-wheeler on-site. Direct garage roadside visit charges are ₹250 for the first 5 km plus ₹10/km thereafter.
+                BIKE SOS charges the server-quoted platform dispatch fee. Eligible fees are recorded for refund processing if no SOS-enabled garage accepts or the mechanic cannot service your two-wheeler on-site. Direct garage roadside visit charges are shown in the server quote.
               </p>
               <p>
                 <strong className="text-[var(--text-primary)]">2. Regular Servicing:</strong>{' '}

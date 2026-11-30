@@ -1,4 +1,12 @@
-import { AuthRole, AuthUser } from '../types/bikesos';
+import {
+  AuthRole,
+  AuthUser,
+  MarketplaceVehicle,
+  OutletService,
+  OutletWorkingHour,
+  SparePartListing,
+  SubscriptionPlan,
+} from '../types/bikesos';
 import { nativeBridge } from './nativeBridge';
 
 let memoryAccessToken: string | null = null;
@@ -52,6 +60,200 @@ export interface AdminAssistantApiResult {
   recommendations: string[];
   provider: 'openai' | 'gemini';
   readOnlyNote: string;
+}
+
+interface PartnerSubscriptionApiDto {
+  id: string;
+  status: string;
+  renewalDate: string;
+  ownerType: string;
+  garageBranchId?: string | null;
+  showroomBranchId?: string | null;
+  extraSupervisorId?: string | null;
+  plan: { code: string; name: string; cadence: string };
+  transactions: Array<{
+    id: string;
+    invoiceCode: string;
+    amountInr: number;
+    status: string;
+    paidAt: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface PartnerBranchApiDto {
+  id: string;
+  name: string;
+  area: string;
+  address: string;
+  phone: string;
+  lat: number;
+  lng: number;
+  sosEnabled?: boolean;
+  isVerified: boolean;
+  verificationStatus: string;
+  temporaryPause?: boolean;
+  isCallOnly: boolean;
+  ratingAvg: number;
+  reviewCount: number;
+  mechanics?: Array<{
+    id: string;
+    garageBranchId?: string;
+    showroomBranchId?: string;
+    name: string;
+    phone: string;
+    status: string;
+    activeJobs: number;
+    completedJobs: number;
+    specialty?: string;
+    skills?: Array<{ skillName: string }>;
+  }>;
+  supervisors?: Array<{
+    id: string;
+    showroomBranchId: string;
+    name: string;
+    phone: string;
+    active: boolean;
+    isExtraSeat: boolean;
+    assignedJobs: number;
+    completedJobs: number;
+    subscriptions?: PartnerSubscriptionApiDto[];
+  }>;
+  services?: Array<{
+    id: string;
+    name: string;
+    category: string;
+    basePriceInr: number;
+    durationMins: number;
+    isActive: boolean;
+  }>;
+  capacityPerSlot?: number;
+  brands?: Array<{ brand: { name: string } }>;
+  showroom?: { name: string; brand?: { name: string } };
+  garage?: {
+    legalName: string;
+    ownerName: string;
+    complaintsCount?: number;
+    qualityFlagged?: boolean;
+  };
+  workingHours?: Array<{ dayOfWeek: number; openTime: string; closeTime: string; isClosed: boolean }>;
+  holidays?: Array<{ holidayDate: string }>;
+  capacities?: Array<{ slotsPerWindow: number; slotIntervalMins: number }>;
+  capacity?: { slotsPerWindow: number; slotIntervalMins: number; bayCount: number } | null;
+  documents?: Array<{ docType: string }>;
+  subscriptions?: PartnerSubscriptionApiDto[];
+}
+
+export interface VehicleServiceHistoryApiDto {
+  id: string;
+  vehicleId: string;
+  outletName: string;
+  serviceCategory: string;
+  partsReplaced: string[];
+  labourDetails: string;
+  costInr: number;
+  odometerKm: number;
+  invoiceCode: string;
+  technicianNotes?: string | null;
+  source: string;
+  serviceDate: string;
+}
+
+interface MarketplaceListingApiDto {
+  id: string;
+  code: string;
+  condition: 'NEW' | 'USED';
+  category: { name: string };
+  brand: string;
+  model: string;
+  year: number;
+  kilometres: number;
+  owners: number;
+  priceInr: number;
+  area: string;
+  seller: { name: string; sellerType: string; verified: boolean };
+  regNumberMasked: string;
+  description: string;
+  images?: Array<{ url?: string }>;
+  status: 'APPROVED' | 'PENDING_REVIEW' | 'REJECTED' | 'INACTIVE';
+  enquiriesCount: number;
+}
+
+interface AdminOverviewResponseDto {
+  kpis: Record<string, number>;
+  garages: PartnerBranchApiDto[];
+  showrooms: PartnerBranchApiDto[];
+  sosRequests: Array<Record<string, unknown>>;
+  refunds: Array<Record<string, unknown>>;
+  complaints: Array<Record<string, unknown>>;
+  plans: Array<Record<string, unknown>>;
+  settings: Array<Record<string, unknown>>;
+  auditLogs: Array<Record<string, unknown>>;
+  announcements: Array<Record<string, unknown>>;
+  listings: MarketplaceListingApiDto[];
+}
+
+interface SparePartApiDto {
+  id: string;
+  name: string;
+  brand: string;
+  category: string;
+  compatibleModels: string[];
+  priceInr: number;
+  stockStatus: string;
+  area: string;
+  imageUrl?: string;
+  seller: { name: string };
+}
+
+function mapMarketplaceListing(dto: MarketplaceListingApiDto): MarketplaceVehicle {
+  const category = dto.category.name;
+  if (category !== 'Motorcycle' && category !== 'Scooter' && category !== 'Electric') {
+    throw new Error(`Unsupported marketplace category returned by API: ${category}`);
+  }
+
+  const statusMap: Record<MarketplaceListingApiDto['status'], MarketplaceVehicle['status']> = {
+    APPROVED: 'approved',
+    PENDING_REVIEW: 'pending_review',
+    REJECTED: 'rejected',
+    INACTIVE: 'inactive',
+  };
+
+  return {
+    id: dto.id,
+    condition: dto.condition === 'NEW' ? 'New' : 'Used',
+    category,
+    brand: dto.brand,
+    model: dto.model,
+    year: dto.year,
+    kilometres: dto.kilometres,
+    owners: dto.owners,
+    price: dto.priceInr,
+    area: dto.area,
+    sellerName: dto.seller.name,
+    sellerType: dto.seller.sellerType,
+    verified: dto.seller.verified,
+    regNumberMasked: dto.regNumberMasked,
+    description: dto.description,
+    imageUrl: dto.images?.find((image) => image.url)?.url,
+    status: statusMap[dto.status],
+    enquiriesCount: dto.enquiriesCount,
+  };
+}
+
+function mapSparePart(dto: SparePartApiDto): SparePartListing {
+  return {
+    id: dto.id,
+    name: dto.name,
+    brand: dto.brand,
+    category: dto.category,
+    compatibleModels: dto.compatibleModels,
+    price: dto.priceInr,
+    stockStatus: dto.stockStatus,
+    shopName: dto.seller.name,
+    area: dto.area,
+    imageUrl: dto.imageUrl,
+  };
 }
 
 export function mapApiRoleToUi(role: string): AuthRole {
@@ -332,8 +534,38 @@ export const apiClient = {
     return v1<{ profile?: Record<string, unknown>; rider?: Record<string, unknown> }>('/riders/me');
   },
 
+  getVehicleServiceHistoryV1(vehicleId: string) {
+    return v1<{ history: VehicleServiceHistoryApiDto[] }>(
+      `/riders/vehicles/${encodeURIComponent(vehicleId)}/history`
+    );
+  },
+
   updateRiderMe(patch: Record<string, unknown>) {
-    return v1<{ profile: unknown }>('/riders/me', { method: 'PATCH', body: JSON.stringify(patch) });
+    return v1<{ updated: boolean }>('/riders/me', { method: 'PATCH', body: JSON.stringify(patch) });
+  },
+
+  createRiderAddressV1(body: {
+    label: string;
+    area: string;
+    fullText: string;
+    lat: number;
+    lng: number;
+    isDefault: boolean;
+  }) {
+    return v1<{ address: { id: string } }>('/riders/me/addresses', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateRiderAddressV1(
+    addressId: string,
+    body: Partial<{ label: string; area: string; fullText: string; lat: number; lng: number; isDefault: boolean }>
+  ) {
+    return v1<{ address: { id: string } }>(`/riders/me/addresses/${encodeURIComponent(addressId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
   },
 
   addVehicle(body: Record<string, unknown>) {
@@ -359,7 +591,19 @@ export const apiClient = {
   },
 
   getSosQuote(distanceKm: number) {
-    return v1<{ quote: Record<string, number> }>(`/sos/quote?distanceKm=${encodeURIComponent(String(distanceKm))}`);
+    return v1<{
+      quote: {
+        riderSosFeeInr: number;
+        roadDistanceKm: number;
+        garageBaseFeeInr: number;
+        extraKmBilled: number;
+        extraKmFeeInr: number;
+        totalGarageFeeInr: number;
+        estimatedEtaMinutes: number;
+        currency: string;
+        pricingPolicyVersion: string;
+      };
+    }>(`/sos/quote?distanceKm=${encodeURIComponent(String(distanceKm))}`);
   },
 
   createSosV1(body: {
@@ -371,7 +615,7 @@ export const apiClient = {
     gpsAccuracyMeters?: number;
     issueSummary: string;
     idempotencyKey: string;
-    paymentId?: string;
+    paymentId: string;
   }) {
     return v1<{ sos: unknown }>('/sos', { method: 'POST', body: JSON.stringify(body) });
   },
@@ -389,7 +633,65 @@ export const apiClient = {
   },
 
   getGarageMe() {
-    return v1<{ branches: unknown[] }>('/garages/me');
+    return v1<{ branches: PartnerBranchApiDto[] }>('/garages/me');
+  },
+
+  createGarageServiceV1(branchId: string, body: Omit<OutletService, 'id' | 'isActive'>) {
+    return v1<{ service: OutletService }>(`/garages/me/${encodeURIComponent(branchId)}/services`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateGarageServiceV1(
+    branchId: string,
+    serviceId: string,
+    body: Partial<Omit<OutletService, 'id'>>
+  ) {
+    return v1<{ service: OutletService }>(
+      `/garages/me/${encodeURIComponent(branchId)}/services/${encodeURIComponent(serviceId)}`,
+      { method: 'PATCH', body: JSON.stringify(body) }
+    );
+  },
+
+  updateGarageScheduleV1(
+    branchId: string,
+    body: { workingHours: OutletWorkingHour[]; slotIntervalMins: number }
+  ) {
+    return v1<{ workingHours: OutletWorkingHour[]; slotIntervalMins: number }>(
+      `/garages/me/${encodeURIComponent(branchId)}/schedule`,
+      { method: 'PUT', body: JSON.stringify(body) }
+    );
+  },
+
+  updateGarageCapacityV1(branchId: string, slotsPerWindow: number) {
+    return v1<{ capacity: { slotsPerWindow: number } }>(
+      `/garages/me/${encodeURIComponent(branchId)}/capacity`,
+      { method: 'PATCH', body: JSON.stringify({ slotsPerWindow }) }
+    );
+  },
+
+  createGarageMechanicV1(body: {
+    garageBranchId: string;
+    name: string;
+    phone: string;
+    skills: string[];
+  }) {
+    return v1<{ mechanic: unknown }>('/garages/me/mechanics', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateGarageMechanicV1(
+    branchId: string,
+    mechanicId: string,
+    body: { name?: string; phone?: string; status?: 'AVAILABLE' | 'BUSY' | 'ON_BREAK' | 'OFFLINE' }
+  ) {
+    return v1<{ mechanic: unknown }>(
+      `/garages/me/${encodeURIComponent(branchId)}/mechanics/${encodeURIComponent(mechanicId)}`,
+      { method: 'PATCH', body: JSON.stringify(body) }
+    );
   },
 
   registerGarageV1(body: Record<string, unknown>) {
@@ -398,6 +700,13 @@ export const apiClient = {
 
   toggleGarageSosV1(branchId: string) {
     return v1(`/garages/me/${encodeURIComponent(branchId)}/sos-toggle`, { method: 'PATCH', body: JSON.stringify({}) });
+  },
+
+  updateGarageTemporaryPauseV1(branchId: string, temporaryPause: boolean) {
+    return v1(`/garages/me/${encodeURIComponent(branchId)}/temporary-pause`, {
+      method: 'PATCH',
+      body: JSON.stringify({ temporaryPause }),
+    });
   },
 
   getGarageSosOffers() {
@@ -426,7 +735,68 @@ export const apiClient = {
   },
 
   getShowroomMe() {
-    return v1<{ branches: unknown[] }>('/showrooms/branches/me');
+    return v1<{ branches: PartnerBranchApiDto[] }>('/showrooms/branches/me');
+  },
+
+  createShowroomServiceV1(branchId: string, body: Omit<OutletService, 'id' | 'isActive'>) {
+    return v1<{ service: OutletService }>(`/showrooms/branches/${encodeURIComponent(branchId)}/services`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateShowroomServiceV1(
+    branchId: string,
+    serviceId: string,
+    body: Partial<Omit<OutletService, 'id'>>
+  ) {
+    return v1<{ service: OutletService }>(
+      `/showrooms/branches/${encodeURIComponent(branchId)}/services/${encodeURIComponent(serviceId)}`,
+      { method: 'PATCH', body: JSON.stringify(body) }
+    );
+  },
+
+  updateShowroomScheduleV1(
+    branchId: string,
+    body: { workingHours: OutletWorkingHour[]; slotIntervalMins: number }
+  ) {
+    return v1<{ workingHours: OutletWorkingHour[]; slotIntervalMins: number }>(
+      `/showrooms/branches/${encodeURIComponent(branchId)}/schedule`,
+      { method: 'PUT', body: JSON.stringify(body) }
+    );
+  },
+
+  updateShowroomCapacityV1(branchId: string, slotsPerWindow: number) {
+    return v1<{ capacity: { slotsPerWindow: number } }>(
+      `/showrooms/branches/${encodeURIComponent(branchId)}/capacity`,
+      { method: 'PATCH', body: JSON.stringify({ slotsPerWindow }) }
+    );
+  },
+
+  createShowroomMechanicV1(
+    branchId: string,
+    body: { name: string; phone: string; specialty: string }
+  ) {
+    return v1<{ mechanic: unknown }>(
+      `/showrooms/branches/${encodeURIComponent(branchId)}/mechanics`,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  },
+
+  updateShowroomMechanicV1(
+    branchId: string,
+    mechanicId: string,
+    body: {
+      name?: string;
+      phone?: string;
+      specialty?: string;
+      status?: 'AVAILABLE' | 'BUSY' | 'ON_BREAK' | 'OFFLINE';
+    }
+  ) {
+    return v1<{ mechanic: unknown }>(
+      `/showrooms/branches/${encodeURIComponent(branchId)}/mechanics/${encodeURIComponent(mechanicId)}`,
+      { method: 'PATCH', body: JSON.stringify(body) }
+    );
   },
 
   createShowroomSupervisorV1(
@@ -439,12 +809,38 @@ export const apiClient = {
     });
   },
 
+  updateShowroomSupervisorV1(branchId: string, supervisorId: string, active: boolean) {
+    return v1<{ supervisor: unknown }>(
+      `/showrooms/branches/${encodeURIComponent(branchId)}/supervisors/${encodeURIComponent(supervisorId)}`,
+      { method: 'PATCH', body: JSON.stringify({ active }) }
+    );
+  },
+
   getBookingsV1() {
     return v1<{ bookings: unknown[] }>('/bookings');
   },
 
+  getBookingSlotsV1(
+    outletId: string,
+    outletType: 'GARAGE' | 'SHOWROOM',
+    date: string,
+    serviceId: string
+  ) {
+    const params = new URLSearchParams({ outletId, outletType, date, serviceId });
+    return v1<{
+      date: string;
+      defaultCapacity: number;
+      slotIntervalMins: number;
+      slots: Array<{ slotLabel: string; maxCapacity: number; bookedCount: number }>;
+      availabilityMessage: string | null;
+    }>(`/bookings/slots?${params.toString()}`);
+  },
+
   createBookingV1(body: Record<string, unknown>) {
-    return v1<{ booking: unknown }>('/bookings', { method: 'POST', body: JSON.stringify(body) });
+    return v1<{ booking: { id: string; code?: string } }>('/bookings', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   },
 
   updateBookingStatusV1(bookingId: string, status: string, notes?: string) {
@@ -476,11 +872,33 @@ export const apiClient = {
   },
 
   getSubscriptionPlans() {
-    return v1<{ plans: unknown[] }>('/payments/subscriptions/plans');
+    return v1<{ plans: SubscriptionPlan[] }>('/payments/subscriptions/plans');
   },
 
-  createPaymentOrder(body: { purpose: string; referenceId: string; planCode?: string; idempotencyKey: string }) {
-    return v1<{ payment: unknown; razorpayOrder: Record<string, unknown> }>('/payments/orders', {
+  createPaymentOrder(body: {
+    purpose: 'SOS_FEE' | 'SERVICE_INVOICE' | 'SUBSCRIPTION';
+    referenceId: string;
+    planCode?: string;
+    idempotencyKey: string;
+  }) {
+    return v1<{
+      payment: {
+        id: string;
+        purpose: 'SOS_FEE' | 'SERVICE_INVOICE' | 'SUBSCRIPTION';
+        referenceId: string;
+        subscriptionPlanCode?: string | null;
+        amountInr: number;
+        currency: string;
+        status: 'CREATED' | 'AUTHORIZED' | 'CAPTURED' | 'FAILED' | 'REFUNDED';
+        razorpayOrderId: string | null;
+      };
+      razorpayOrder: {
+        orderId: string;
+        amountPaise: number;
+        currency: string;
+        keyId: string;
+      } | null;
+    }>('/payments/orders', {
       method: 'POST',
       body: JSON.stringify(body),
     });
@@ -492,23 +910,48 @@ export const apiClient = {
     razorpayPaymentId: string;
     razorpaySignature: string;
   }) {
-    return v1('/payments/verify', { method: 'POST', body: JSON.stringify(body) });
+    return v1<{
+      payment: {
+        id: string;
+        purpose: 'SOS_FEE' | 'SERVICE_INVOICE' | 'SUBSCRIPTION';
+        referenceId: string;
+        amountInr: number;
+        status: 'CAPTURED';
+        razorpayOrderId: string;
+        razorpayPaymentId: string;
+      };
+    }>('/payments/verify', { method: 'POST', body: JSON.stringify(body) });
   },
 
-  getMarketplaceListings() {
-    return v1<{ listings: unknown[] }>('/marketplace/listings');
+  async getMarketplaceListings() {
+    const response = await v1<{ listings: MarketplaceListingApiDto[] }>('/marketplace/listings');
+    return { listings: response.listings.map(mapMarketplaceListing) };
   },
 
-  createMarketplaceListing(body: Record<string, unknown>) {
+  createMarketplaceListing(body: {
+    categoryName: MarketplaceVehicle['category'];
+    condition: 'NEW' | 'USED';
+    brand: string;
+    model: string;
+    year: number;
+    kilometres: number;
+    owners: number;
+    priceInr: number;
+    area: string;
+    regNumberMasked: string;
+    description: string;
+    imageKeys?: string[];
+  }) {
     return v1('/marketplace/listings', { method: 'POST', body: JSON.stringify(body) });
   },
 
-  getSpareParts() {
-    return v1<{ spares: unknown[] }>('/marketplace/spares');
+  async getSpareParts() {
+    const response = await v1<{ spares: SparePartApiDto[] }>('/marketplace/spares');
+    return { spares: response.spares.map(mapSparePart) };
   },
 
   getComplaints() {
-    return v1<{ complaints: unknown[] }>('/cx/complaints');
+    return v1<{ complaints: Array<Record<string, unknown>> }>('/cx/complaints');
   },
 
   createComplaintV1(body: Record<string, unknown>) {
@@ -539,6 +982,13 @@ export const apiClient = {
     return v1('/cx/support-tickets', { method: 'POST', body: JSON.stringify({ subject, body }) });
   },
 
+  addSupportTicketMessageV1(ticketId: string, body: string) {
+    return v1(`/cx/support-tickets/${encodeURIComponent(ticketId)}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+  },
+
   presignUpload(folder: string, mimeType: string, sizeBytes: number) {
     return v1<{ uploadUrl: string; objectKey: string; bucket: string; expiresInSeconds: number }>('/uploads/presign', {
       method: 'POST',
@@ -567,8 +1017,12 @@ export const apiClient = {
     });
   },
 
-  adminOverview() {
-    return v1<Record<string, unknown>>('/admin/overview');
+  async adminOverview() {
+    const response = await v1<AdminOverviewResponseDto>('/admin/overview');
+    return {
+      ...response,
+      listings: response.listings.map(mapMarketplaceListing),
+    };
   },
 
   adminVerifyGarage(branchId: string, status: 'APPROVED' | 'REJECTED' | 'SUSPENDED', note?: string) {
@@ -582,6 +1036,20 @@ export const apiClient = {
     return v1(`/admin/showrooms/${encodeURIComponent(branchId)}/verify`, {
       method: 'PATCH',
       body: JSON.stringify({ status, note }),
+    });
+  },
+
+  adminSetGarageCallOnlyV1(branchId: string, isCallOnly: boolean) {
+    return v1(`/admin/garages/${encodeURIComponent(branchId)}/call-only`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isCallOnly }),
+    });
+  },
+
+  adminSetShowroomCallOnlyV1(branchId: string, isCallOnly: boolean) {
+    return v1(`/admin/showrooms/${encodeURIComponent(branchId)}/call-only`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isCallOnly }),
     });
   },
 
@@ -754,7 +1222,10 @@ export const apiClient = {
   },
 
   createBookingSandbox(data: Record<string, unknown>) {
-    return rawRequest('/api/ecosystem/bookings', { method: 'POST', body: JSON.stringify(data) });
+    return rawRequest<{ booking: { id: string } }>('/api/ecosystem/bookings', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   },
 
   updateBookingSandbox(bookingId: string, body: Record<string, unknown>) {

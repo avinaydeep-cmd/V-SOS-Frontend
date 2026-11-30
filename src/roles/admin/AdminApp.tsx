@@ -60,6 +60,8 @@ export const AdminApp: React.FC = () => {
     moderateMarketplaceVehicle,
     bookings,
     invoices,
+    subscriptionPlans,
+    supervisors,
     adminTeam,
     provisionAdminStaff,
     auditLogs,
@@ -83,12 +85,15 @@ export const AdminApp: React.FC = () => {
   const [adminStaffSaving, setAdminStaffSaving] = useState(false);
   const [adminStaffMsg, setAdminStaffMsg] = useState<string | null>(null);
   const [adminStaffError, setAdminStaffError] = useState<string | null>(null);
+  const [callOnlySavingId, setCallOnlySavingId] = useState<string | null>(null);
+  const [callOnlyError, setCallOnlyError] = useState<string | null>(null);
+  const [callOnlyErrorId, setCallOnlyErrorId] = useState<string | null>(null);
 
   const garages = outlets.filter((o) => o.type === 'garage');
   const activeSOSGarages = garages.filter((g) => g.sosEnabled && g.verificationStatus === 'approved');
   const pendingGarages = garages.filter((g) => g.verificationStatus === 'pending');
   const showrooms = outlets.filter((o) => o.type === 'showroom');
-  const subscribedShowrooms = showrooms.filter((s) => !s.isCallOnly);
+  const subscribedShowrooms = showrooms.filter((s) => s.subscriptionStatus === 'active');
   const callOnlyShowrooms = showrooms.filter((s) => s.isCallOnly);
   const failedSOS = sosRequests.filter((s) => ['failed_no_garage', 'unable_to_service'].includes(s.status));
   const acceptedSOS = sosRequests.filter((s) => !['failed_no_garage', 'cancelled'].includes(s.status));
@@ -96,11 +101,32 @@ export const AdminApp: React.FC = () => {
   const pendingRefundsCount = refunds.filter((r) => r.status !== 'refunded').length;
   const openComplaintsCount = complaints.filter((c) => c.status !== 'resolved').length;
 
+  const monthlyEquivalent = (planCode?: string) => {
+    const plan = subscriptionPlans.find((candidate) => candidate.code === planCode);
+    if (!plan) return 0;
+    return Math.round(plan.priceInr / (plan.cadence === 'YEARLY' ? 12 : 1));
+  };
+  const activeExtraSupervisors = supervisors.filter(
+    (supervisor) => supervisor.isExtraSeat && supervisor.subscriptionStatus === 'active'
+  );
+  const showroomMonthlyRevenue = subscribedShowrooms.reduce(
+    (sum, showroom) =>
+      sum +
+      monthlyEquivalent(showroom.subscriptionPlanCode) +
+      activeExtraSupervisors
+        .filter((supervisor) => supervisor.branchId === showroom.id)
+        .reduce((seatSum, supervisor) => seatSum + monthlyEquivalent(supervisor.subscriptionPlanCode), 0),
+    0
+  );
   const monthlySubRevenue =
-    subscribedShowrooms.reduce((sum, s) => sum + 4999 + s.extraSupervisorsCount * 500, 0) +
-    garages
-      .filter((g) => g.verificationStatus === 'approved')
-      .reduce((sum, g) => sum + (g.subscriptionPlan === 'garage_monthly_499' ? 499 : 49), 0);
+    subscribedShowrooms.reduce((sum, showroom) => sum + monthlyEquivalent(showroom.subscriptionPlanCode), 0) +
+    garages.reduce(
+      (sum, garage) =>
+        sum +
+        (garage.subscriptionStatus === 'active' ? monthlyEquivalent(garage.subscriptionPlanCode) : 0),
+      0
+    ) +
+    activeExtraSupervisors.reduce((sum, supervisor) => sum + monthlyEquivalent(supervisor.subscriptionPlanCode), 0);
 
   const navItems: MobileNavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -196,13 +222,15 @@ export const AdminApp: React.FC = () => {
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
           <div className="text-xs text-[var(--text-secondary)]">Extra Sups</div>
           <div className="font-mono-num text-2xl font-bold mt-1">
-            {subscribedShowrooms.reduce((s, x) => s + x.extraSupervisorsCount, 0)}
+            {activeExtraSupervisors.filter((supervisor) =>
+              subscribedShowrooms.some((showroom) => showroom.id === supervisor.branchId)
+            ).length}
           </div>
         </div>
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
           <div className="text-xs text-[var(--text-secondary)]">Showroom MRR</div>
           <div className="font-mono-num text-xl font-bold text-[var(--success)] mt-1">
-            ₹{subscribedShowrooms.reduce((s, x) => s + 4999 + x.extraSupervisorsCount * 500, 0).toLocaleString('en-IN')}
+            ₹{showroomMonthlyRevenue.toLocaleString('en-IN')}
           </div>
         </div>
       </div>
@@ -235,11 +263,29 @@ export const AdminApp: React.FC = () => {
                 <td className="px-4 py-3 text-right">
                   <button
                     type="button"
-                    onClick={() => toggleCallOnlyOutlet(s.id)}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] min-h-[36px]"
+                    disabled={callOnlySavingId === s.id}
+                    onClick={async () => {
+                      setCallOnlySavingId(s.id);
+                      setCallOnlyError(null);
+                      setCallOnlyErrorId(null);
+                      try {
+                        await toggleCallOnlyOutlet(s.id);
+                      } catch (error) {
+                        setCallOnlyErrorId(s.id);
+                        setCallOnlyError(
+                          error instanceof Error ? error.message : 'Unable to update showroom mode.'
+                        );
+                      } finally {
+                        setCallOnlySavingId(null);
+                      }
+                    }}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] min-h-[36px] disabled:opacity-50"
                   >
-                    Toggle Call-Only
+                    {callOnlySavingId === s.id ? 'Saving...' : 'Toggle Call-Only'}
                   </button>
+                  {callOnlyError && callOnlyErrorId === s.id && (
+                    <p role="alert" className="mt-1 text-[11px] text-[var(--danger)]">{callOnlyError}</p>
+                  )}
                 </td>
               </tr>
             ))}
@@ -286,19 +332,24 @@ export const AdminApp: React.FC = () => {
             Subscriptions &amp; Pricing Ledger
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            {[
-              { name: 'Garage Launch / Standard', price: '₹49/mo · ₹499/mo · ₹4,999/yr' },
-              { name: 'Authorised Showroom', price: '₹4,999/mo or ₹50,000/yr + ₹500/mo sup' },
-              { name: 'Spares & Exchange', price: 'Spares ₹299/mo · Exchange ₹499/mo' },
-            ].map((tier) => (
+            {subscriptionPlans.map((plan) => (
               <div
-                key={tier.name}
+                key={plan.code}
                 className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm"
               >
-                <div className="font-bold text-[var(--text-primary)]">{tier.name}</div>
-                <div className="font-mono-num font-bold text-[var(--success)] mt-1">{tier.price}</div>
+                <div className="font-bold text-[var(--text-primary)]">{plan.name}</div>
+                <div className="text-[var(--text-secondary)] mt-1">
+                  {plan.ownerType.replace(/_/g, ' ')} · {plan.cadence.toLowerCase()}
+                </div>
+                <div className="font-mono-num font-bold text-[var(--success)] mt-1">
+                  ₹{plan.priceInr.toLocaleString('en-IN')}
+                </div>
+                {plan.description && <p className="text-[var(--text-secondary)] mt-1">{plan.description}</p>}
               </div>
             ))}
+            {subscriptionPlans.length === 0 && (
+              <p className="text-[var(--text-secondary)]">No subscription plans are configured.</p>
+            )}
           </div>
 
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
@@ -339,10 +390,10 @@ export const AdminApp: React.FC = () => {
         <div className="space-y-4">
           <div>
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
-              ₹50 BIKE SOS Fee Refund Queue
+              BIKE SOS Fee Refund Queue
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              ₹50 fee refunded when no garage accepts or mechanic cannot service on site.
+              Eligible dispatch fees are recorded for processing when no garage accepts or the mechanic cannot service on site.
             </p>
           </div>
           {refunds.map((ref) => (

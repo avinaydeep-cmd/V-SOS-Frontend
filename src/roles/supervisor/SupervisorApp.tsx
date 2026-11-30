@@ -63,9 +63,14 @@ export const SupervisorApp: React.FC = () => {
   const [walkService, setWalkService] = useState(SERVICE_TYPES[0]);
   const [walkMech, setWalkMech] = useState(teamMechanics[0]?.id || '');
   const [walkDone, setWalkDone] = useState(false);
+  const [walkSaving, setWalkSaving] = useState(false);
+  const [walkError, setWalkError] = useState<string | null>(null);
 
   const [newMechName, setNewMechName] = useState('');
+  const [newMechPhone, setNewMechPhone] = useState('');
   const [newMechSkill, setNewMechSkill] = useState('General Service');
+  const [mechanicSaving, setMechanicSaving] = useState(false);
+  const [mechanicError, setMechanicError] = useState<string | null>(null);
 
   if (!supervisor || !branch) {
     return (
@@ -97,24 +102,32 @@ export const SupervisorApp: React.FC = () => {
     (b) => b.supervisorId === supervisor.id && b.status === 'completed'
   );
 
-  const handleWalkIn = (e: React.FormEvent) => {
+  const handleWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!walkCustomer.trim()) return;
-    createBooking({
-      outletId: branch.id,
-      serviceType: walkService,
-      problemDescription: 'Walk-in showroom bay intake',
-      date: new Date().toISOString().slice(0, 10),
-      timeSlot: 'Walk-In',
-      sparesRequested: [],
-      estimatedCost: 850,
-      isWalkIn: true,
-      riderName: walkCustomer.trim(),
-      vehicleLabel: walkBike,
-      mechanicId: walkMech || teamMechanics[0]?.id,
-    });
-    setWalkCustomer('');
-    setWalkDone(true);
+    if (!walkCustomer.trim() || walkSaving) return;
+    setWalkSaving(true);
+    setWalkError(null);
+    try {
+      await createBooking({
+        outletId: branch.id,
+        serviceType: walkService,
+        problemDescription: 'Walk-in showroom bay intake',
+        date: new Date().toISOString().slice(0, 10),
+        timeSlot: 'Walk-In',
+        sparesRequested: [],
+        estimatedCost: 850,
+        isWalkIn: true,
+        riderName: walkCustomer.trim(),
+        vehicleLabel: walkBike,
+        mechanicId: walkMech || teamMechanics[0]?.id,
+      });
+      setWalkCustomer('');
+      setWalkDone(true);
+    } catch (error) {
+      setWalkError(error instanceof Error ? error.message : 'Unable to create the walk-in job.');
+    } finally {
+      setWalkSaving(false);
+    }
   };
 
   const navItems: MobileNavItem[] = [
@@ -339,20 +352,29 @@ export const SupervisorApp: React.FC = () => {
         {tab === 'mechanics' && (
           <div className="space-y-4">
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                if (!newMechName.trim()) return;
-                addMechanic({
-                  outletId: branch.id,
-                  supervisorId: supervisor.id,
-                  name: newMechName.trim(),
-                  phone: '+91 97012 88000',
-                  skill: newMechSkill,
-                  status: 'available',
-                });
-                setNewMechName('');
+                if (!newMechName.trim() || !newMechPhone.trim() || mechanicSaving) return;
+                setMechanicSaving(true);
+                setMechanicError(null);
+                try {
+                  await addMechanic({
+                    outletId: branch.id,
+                    supervisorId: supervisor.id,
+                    name: newMechName.trim(),
+                    phone: newMechPhone.trim(),
+                    skill: newMechSkill,
+                    status: 'available',
+                  });
+                  setNewMechName('');
+                  setNewMechPhone('');
+                } catch (error) {
+                  setMechanicError(error instanceof Error ? error.message : 'Unable to add mechanic.');
+                } finally {
+                  setMechanicSaving(false);
+                }
               }}
-              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm flex flex-col sm:flex-row gap-3 text-xs"
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs"
             >
               <input
                 type="text"
@@ -363,18 +385,32 @@ export const SupervisorApp: React.FC = () => {
                 className="flex-1 h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
               />
               <input
+                type="tel"
+                required
+                value={newMechPhone}
+                onChange={(e) => setNewMechPhone(e.target.value)}
+                placeholder="Mechanic mobile number"
+                className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
+              />
+              <input
                 type="text"
                 value={newMechSkill}
                 onChange={(e) => setNewMechSkill(e.target.value)}
                 placeholder="Skill"
-                className="flex-1 h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
               />
               <button
                 type="submit"
-                className="h-11 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--primary)] px-4 font-bold text-white"
+                disabled={mechanicSaving}
+                className="h-11 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--primary)] px-4 font-bold text-white disabled:opacity-50"
               >
-                <Plus className="w-4 h-4" /> Add Mechanic
+                <Plus className="w-4 h-4" /> {mechanicSaving ? 'Saving...' : 'Add Mechanic'}
               </button>
+              {mechanicError && (
+                <p role="alert" className="sm:col-span-4 text-xs text-[var(--danger)]">
+                  {mechanicError}
+                </p>
+              )}
             </form>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -386,8 +422,21 @@ export const SupervisorApp: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <input
                       type="text"
-                      value={m.name}
-                      onChange={(e) => updateMechanic(m.id, { name: e.target.value })}
+                      defaultValue={m.name}
+                      onBlur={async (e) => {
+                        const input = e.currentTarget;
+                        const name = input.value.trim();
+                        if (!name || name === m.name) return;
+                        setMechanicError(null);
+                        try {
+                          await updateMechanic(m.id, { name });
+                        } catch (error) {
+                          input.value = m.name;
+                          setMechanicError(
+                            error instanceof Error ? error.message : 'Unable to update mechanic.'
+                          );
+                        }
+                      }}
                       className="bg-transparent font-display text-base font-bold text-[var(--text-primary)] focus:outline-none border-b border-transparent focus:border-[var(--primary)]"
                     />
                     <span
@@ -457,9 +506,14 @@ export const SupervisorApp: React.FC = () => {
                 ))}
               </select>
             </div>
-            <button type="submit" className="w-full h-12 rounded-xl bg-[var(--primary)] font-bold text-white">
-              Create Walk-In Job &amp; Assign Mechanic
+            <button type="submit" disabled={walkSaving} className="w-full h-12 rounded-xl bg-[var(--primary)] font-bold text-white disabled:opacity-50">
+              {walkSaving ? 'Creating Walk-In Job...' : 'Create Walk-In Job & Assign Mechanic'}
             </button>
+            {walkError && (
+              <p className="text-xs text-[var(--danger)]" role="alert">
+                {walkError}
+              </p>
+            )}
             {walkDone && (
               <div className="rounded-xl bg-[var(--success)]/12 border border-[var(--success)]/35 p-3 text-[var(--success)] font-medium flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" /> Walk-in job added to My Jobs &amp; branch reports!

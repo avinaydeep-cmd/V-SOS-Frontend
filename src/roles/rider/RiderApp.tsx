@@ -39,7 +39,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
     language,
     riderProfile,
     setRiderArea,
-    updateRiderProfile,
+    updateRiderLocation,
     vehicles,
     selectedVehicleId,
     setSelectedVehicleId,
@@ -106,12 +106,22 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
       area: a,
       dist: haversineKm(res.lat!, res.lng!, a.lat, a.lng),
     })).sort((a, b) => a.dist - b.dist)[0];
-    if (nearest) {
-      setRiderArea(nearest.area.name);
+    const area = nearest?.area.name || riderProfile.area;
+    try {
+      await updateRiderLocation({
+        area,
+        lat: res.lat!,
+        lng: res.lng!,
+        accuracy: res.accuracy || 12,
+      });
+    } catch (error) {
+      setGpsStatusMsg(
+        error instanceof Error ? `GPS was acquired but could not be saved: ${error.message}` : 'GPS was acquired but could not be saved.'
+      );
+      return;
     }
-    updateRiderProfile({ gpsAccuracy: res.accuracy || 12 });
     setGpsStatusMsg(
-      `Device GPS locked (±${res.accuracy || 12}m). Nearest zone: ${nearest?.area.name || riderProfile.area}.`
+      `Device GPS locked (±${res.accuracy || 12}m). Nearest zone: ${area}.`
     );
   };
 

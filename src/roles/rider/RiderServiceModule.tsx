@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -17,6 +17,22 @@ import {
 import { COMMON_SPARE_PARTS, IMAGES, SERVICE_TYPES, TIME_SLOTS } from '../../data/seedData';
 import { ServiceOutlet } from '../../types/bikesos';
 import { BottomSheet } from '../../components/mobile/BottomSheet';
+import { apiClient } from '../../services/apiClient';
+
+const getTomorrowDate = () => {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(
+    tomorrow.getDate()
+  ).padStart(2, '0')}`;
+};
+
+const getTodayDate = () => {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
+    today.getDate()
+  ).padStart(2, '0')}`;
+};
 
 export const RiderServiceModule: React.FC = () => {
   const {
@@ -25,6 +41,7 @@ export const RiderServiceModule: React.FC = () => {
     riderProfile,
     outlets,
     bookings,
+    demoMode,
     createBooking,
     respondToAdditionalWork,
     rateBooking,
@@ -44,15 +61,54 @@ export const RiderServiceModule: React.FC = () => {
   const [selectedOutlet, setSelectedOutlet] = useState<ServiceOutlet | null>(null);
   const [bookingStep, setBookingStep] = useState<'detail' | 'book' | 'confirmed'>('detail');
   const [serviceType, setServiceType] = useState(SERVICE_TYPES[0]);
+  const [serviceId, setServiceId] = useState('');
   const [problemDesc, setProblemDesc] = useState('');
-  const [date, setDate] = useState('2026-11-22');
+  const [date, setDate] = useState(getTomorrowDate);
   const [timeSlot, setTimeSlot] = useState('');
   const [selectedParts, setSelectedParts] = useState<string[]>([]);
   const [lastCreatedBookingId, setLastCreatedBookingId] = useState<string | null>(null);
+  const [slotCapacities, setSlotCapacities] = useState<
+    Array<{ slotLabel: string; maxCapacity: number; bookedCount: number }> | null
+  >(null);
+  const [defaultSlotCapacity, setDefaultSlotCapacity] = useState<number | null>(null);
+  const [slotAvailabilityMessage, setSlotAvailabilityMessage] = useState<string | null>(null);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
 
   const [complaintOutlet, setComplaintOutlet] = useState<{ id: string; name: string } | null>(null);
   const [complaintType, setComplaintType] = useState<'Poor service' | 'Incorrect charges' | 'Spare parts issue'>('Poor service');
   const [complaintText, setComplaintText] = useState('');
+
+  useEffect(() => {
+    if (!selectedOutlet || bookingStep !== 'book' || demoMode || !serviceId) return;
+    let active = true;
+    const outletType = selectedOutlet.type === 'showroom' ? 'SHOWROOM' : 'GARAGE';
+    setSlotsLoading(true);
+    setSlotsError(null);
+    setSlotCapacities(null);
+    setDefaultSlotCapacity(null);
+    setSlotAvailabilityMessage(null);
+    apiClient
+      .getBookingSlotsV1(selectedOutlet.id, outletType, date, serviceId)
+      .then((response) => {
+        if (!active) return;
+        setSlotCapacities(response.slots);
+        setDefaultSlotCapacity(response.defaultCapacity);
+        setSlotAvailabilityMessage(response.availabilityMessage);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setSlotsError(error instanceof Error ? error.message : 'Unable to load slot availability.');
+      })
+      .finally(() => {
+        if (active) setSlotsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedOutlet, bookingStep, date, serviceId, demoMode]);
 
   const filteredOutlets = useMemo(() => {
     return outlets
@@ -104,13 +160,25 @@ export const RiderServiceModule: React.FC = () => {
   ]);
 
   const riderBookings = bookings.filter((b) => b.riderId === riderProfile.id);
+  const selectedService = selectedOutlet?.serviceCatalog?.find((service) => service.id === serviceId);
+  const demoPartsTotal = selectedParts.reduce((sum, partName) => {
+    const part = COMMON_SPARE_PARTS.find((item) => item.name === partName);
+    return sum + (part?.price || 300);
+  }, 0);
+  const estimatedBookingCost = demoMode
+    ? (serviceType === 'General Service' ? 650 : 350) + demoPartsTotal
+    : selectedService?.basePriceInr;
 
   const openBookingFor = (o: ServiceOutlet) => {
     setSelectedOutlet(o);
     setBookingStep('detail');
+    const initialService = o.serviceCatalog?.[0];
+    setServiceId(initialService?.id || '');
+    setServiceType(initialService?.name || (demoMode ? SERVICE_TYPES[0] : ''));
     setTimeSlot('');
     setSelectedParts([]);
     setProblemDesc('');
+    setBookingError(null);
   };
 
   const togglePart = (part: string) => {
@@ -119,27 +187,39 @@ export const RiderServiceModule: React.FC = () => {
     );
   };
 
-  const handleConfirmBooking = (e: React.FormEvent) => {
+  const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOutlet || !timeSlot) return;
-    const baseLabour = serviceType === 'General Service' ? 650 : 350;
-    const partsTotal = selectedParts.reduce((sum, pName) => {
-      const found = COMMON_SPARE_PARTS.find((x) => x.name === pName);
-      return sum + (found?.price || 300);
-    }, 0);
-    const created = createBooking({
-      outletId: selectedOutlet.id,
-      serviceType,
-      problemDescription:
-        problemDesc ||
-        (vehicle ? `${serviceType} requested for ${vehicle.brand} ${vehicle.model}` : `${serviceType} requested`),
-      date,
-      timeSlot,
-      sparesRequested: selectedParts,
-      estimatedCost: baseLabour + partsTotal,
-    });
-    setLastCreatedBookingId(created.id);
-    setBookingStep('confirmed');
+    if (!selectedOutlet || !timeSlot || slotsLoading || slotsError || bookingSubmitting) return;
+    if (!demoMode && !selectedService) {
+      setBookingError('Choose an active service offered by this outlet.');
+      return;
+    }
+    setBookingSubmitting(true);
+    setBookingError(null);
+    const baseLabour = demoMode
+      ? serviceType === 'General Service' ? 650 : 350
+      : selectedService?.basePriceInr || 0;
+    const partsTotal = demoMode ? demoPartsTotal : 0;
+    try {
+      const bookingId = await createBooking({
+        outletId: selectedOutlet.id,
+        serviceId: demoMode ? undefined : selectedService?.id,
+        serviceType,
+        problemDescription:
+          problemDesc ||
+          (vehicle ? `${serviceType} requested for ${vehicle.brand} ${vehicle.model}` : `${serviceType} requested`),
+        date,
+        timeSlot,
+        sparesRequested: selectedParts,
+        estimatedCost: baseLabour + partsTotal,
+      });
+      setLastCreatedBookingId(bookingId);
+      setBookingStep('confirmed');
+    } catch (error) {
+      setBookingError(error instanceof Error ? error.message : 'Unable to create booking.');
+    } finally {
+      setBookingSubmitting(false);
+    }
   };
 
   return (
@@ -345,6 +425,7 @@ export const RiderServiceModule: React.FC = () => {
 
                   <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
                     <span className="text-[11px] text-[var(--text-secondary)] truncate">
+                      {outlet.isOpenNow ? 'Open now · ' : 'Closed · '}
                       {outlet.operatingHours}
                     </span>
                     {outlet.isCallOnly ? (
@@ -534,6 +615,11 @@ export const RiderServiceModule: React.FC = () => {
                     ))}
                   </div>
                 </div>
+                {!demoMode && !selectedOutlet.serviceCatalog?.length && (
+                  <p className="text-xs text-[var(--warning)]" role="status">
+                    This outlet has not published bookable services yet.
+                  </p>
+                )}
 
                 <div className="flex gap-2 pt-2">
                   <a
@@ -545,8 +631,9 @@ export const RiderServiceModule: React.FC = () => {
                   </a>
                   <button
                     type="button"
+                    disabled={!demoMode && !selectedOutlet.serviceCatalog?.length}
                     onClick={() => setBookingStep('book')}
-                    className="flex-[2] rounded-xl bg-[var(--primary)] py-3 text-xs font-bold text-white min-h-[46px]"
+                    className="flex-[2] rounded-xl bg-[var(--primary)] py-3 text-xs font-bold text-white min-h-[46px] disabled:opacity-45"
                   >
                     Book Appointment &amp; Ask Spares
                   </button>
@@ -569,17 +656,43 @@ export const RiderServiceModule: React.FC = () => {
                       Service Category
                     </label>
                     <select
-                      value={serviceType}
-                      onChange={(e) => setServiceType(e.target.value)}
+                      value={demoMode ? serviceType : serviceId}
+                      onChange={(e) => {
+                        if (demoMode) {
+                          setServiceType(e.target.value);
+                        } else {
+                          const service = selectedOutlet.serviceCatalog?.find((item) => item.id === e.target.value);
+                          setServiceId(e.target.value);
+                          setServiceType(service?.name || '');
+                          setTimeSlot('');
+                        }
+                      }}
                       className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs text-[var(--text-primary)]"
                     >
-                      {SERVICE_TYPES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
+                      {demoMode
+                        ? SERVICE_TYPES.map((service) => (
+                            <option key={service} value={service}>
+                              {service}
+                            </option>
+                          ))
+                        : (selectedOutlet.serviceCatalog || []).map((service) => (
+                            <option key={service.id} value={service.id}>
+                              {service.name} · ₹{service.basePriceInr} · {service.durationMins} min
+                            </option>
+                          ))}
                     </select>
                   </div>
+                  {!demoMode && selectedService && (
+                    <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                      Outlet estimate: ₹{selectedService.basePriceInr} · {selectedService.durationMins} minutes.
+                      Requested spare-part prices are confirmed by the outlet.
+                    </p>
+                  )}
+                  {!demoMode && !selectedOutlet.serviceCatalog?.length && (
+                    <p className="mt-1 text-[11px] text-[var(--danger)]" role="alert">
+                      This outlet has not published bookable services yet.
+                    </p>
+                  )}
                   <div>
                     <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                       <Calendar className="inline w-3.5 h-3.5 mr-1" /> Preferred Date
@@ -587,9 +700,11 @@ export const RiderServiceModule: React.FC = () => {
                     <input
                       type="date"
                       value={date}
+                      min={getTodayDate()}
                       onChange={(e) => {
                         setDate(e.target.value);
                         setTimeSlot('');
+                        setBookingError(null);
                       }}
                       className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs text-[var(--text-primary)]"
                     />
@@ -600,25 +715,52 @@ export const RiderServiceModule: React.FC = () => {
                   <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
                     <Clock className="inline w-3.5 h-3.5 mr-1" /> Time Slot (Full slots blocked)
                   </label>
+                  {slotsLoading && (
+                    <p className="mb-2 text-xs text-[var(--text-secondary)]" role="status">
+                      Loading live availability...
+                    </p>
+                  )}
+                  {slotsError && (
+                    <p className="mb-2 text-xs text-[var(--danger)]" role="alert">
+                      Unable to check availability: {slotsError}
+                    </p>
+                  )}
+                  {!demoMode && !slotsLoading && !slotsError && slotCapacities?.length === 0 && (
+                    <p className="mb-2 text-xs text-[var(--warning)]" role="status">
+                      {slotAvailabilityMessage || 'No time slots are available for this date.'}
+                    </p>
+                  )}
                   <div className="grid grid-cols-3 gap-2">
-                    {TIME_SLOTS.map((slot) => {
-                      const used = (selectedOutlet.bookedSlots[date] || []).filter((s) => s === slot).length;
-                      const isFull = used >= selectedOutlet.capacityPerSlot;
+                    {(demoMode
+                      ? TIME_SLOTS.map((slotLabel) => ({
+                          slotLabel,
+                          maxCapacity: selectedOutlet.capacityPerSlot,
+                          bookedCount: (selectedOutlet.bookedSlots[date] || []).filter((booked) => booked === slotLabel).length,
+                        }))
+                      : slotCapacities || []
+                    ).map(({ slotLabel, maxCapacity, bookedCount }) => {
+                      const capacity = maxCapacity ?? defaultSlotCapacity ?? 0;
+                      const used = bookedCount;
+                      const available = Math.max(0, capacity - used);
+                      const isFull = available === 0;
                       return (
                         <button
-                          key={slot}
+                          key={slotLabel}
                           type="button"
-                          disabled={isFull}
-                          onClick={() => setTimeSlot(slot)}
+                          disabled={isFull || slotsLoading || Boolean(slotsError)}
+                          onClick={() => {
+                            setTimeSlot(slotLabel);
+                            setBookingError(null);
+                          }}
                           className={`rounded-xl border py-2.5 px-2 text-xs font-mono-num min-h-[42px] transition-colors ${
                             isFull
                               ? 'border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]/45 cursor-not-allowed line-through'
-                              : timeSlot === slot
+                              : timeSlot === slotLabel
                               ? 'border-[var(--primary)] bg-[var(--primary)] text-white font-bold'
                               : 'border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-primary)]'
                           }`}
                         >
-                          {slot} {isFull ? 'Full' : `(${selectedOutlet.capacityPerSlot - used})`}
+                          {slotLabel} {isFull ? 'Full' : `(${available})`}
                         </button>
                       );
                     })}
@@ -657,7 +799,9 @@ export const RiderServiceModule: React.FC = () => {
                           }`}
                         >
                           <span className="truncate mr-1">{sp.name}</span>
-                          <span className="font-mono-num shrink-0">₹{sp.price}</span>
+                          <span className="font-mono-num shrink-0">
+                            {demoMode ? `₹${sp.price}` : 'Ask'}
+                          </span>
                         </button>
                       );
                     })}
@@ -666,11 +810,20 @@ export const RiderServiceModule: React.FC = () => {
 
                 <button
                   type="submit"
-                  disabled={!timeSlot}
+                  disabled={!timeSlot || slotsLoading || Boolean(slotsError) || bookingSubmitting}
                   className="w-full h-12 rounded-xl bg-[var(--primary)] text-xs font-bold text-white disabled:opacity-45"
                 >
-                  {timeSlot ? `Confirm Booking (${timeSlot}) · ₹0 Fee` : 'Select an Available Time Slot'}
+                  {bookingSubmitting
+                    ? 'Creating Booking…'
+                    : timeSlot
+                    ? `Confirm Booking (${timeSlot}) · Est. ₹${estimatedBookingCost ?? '--'}`
+                    : 'Select an Available Time Slot'}
                 </button>
+                {bookingError && (
+                  <p className="text-xs text-[var(--danger)]" role="alert">
+                    {bookingError}
+                  </p>
+                )}
               </form>
             )}
 

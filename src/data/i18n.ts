@@ -47,7 +47,7 @@ export const TRANSLATIONS: Record<
     nearbyGarages: 'SOS-Ready Garages Nearby',
     switchVehicle: 'Switch Vehicle',
     bookService: 'Book Service',
-    feeDisclaimer: '₹50 BIKE SOS fee (refunded if unserved) · ₹250 first 5 km + ₹10/km paid to garage',
+    feeDisclaimer: 'SOS dispatch and garage charges are shown before confirmation.',
   },
   te: {
     greeting: 'శుభ సాయంత్రం',
@@ -70,7 +70,7 @@ export const TRANSLATIONS: Record<
     nearbyGarages: 'సమీపంలోని SOS గ్యారేజీలు',
     switchVehicle: 'బైక్ మార్చండి',
     bookService: 'సర్వీస్ బుక్ చేయండి',
-    feeDisclaimer: '₹50 BIKE SOS ఫీజు (సహాయం అందకపోతే వాపసు) · మొదటి 5 కి.మీ ₹250 + అదనపు కి.మీ ₹10',
+    feeDisclaimer: 'SOS పంపిణీ మరియు గ్యారేజ్ ఛార్జీలు నిర్ధారణకు ముందు చూపబడతాయి.',
   },
   hi: {
     greeting: 'शुभ संध्या',
@@ -93,6 +93,6 @@ export const TRANSLATIONS: Record<
     nearbyGarages: 'नजदीकी SOS गैराज',
     switchVehicle: 'वाहन बदलें',
     bookService: 'सर्विस बुक करें',
-    feeDisclaimer: '₹50 BIKE SOS शुल्क (सेवा न मिलने पर रिफंड) · पहले 5 किमी ₹250 + ₹10/किमी गैराज को',
+    feeDisclaimer: 'SOS और गैराज शुल्क की जानकारी पुष्टि से पहले दिखाई जाती है।',
   },
 };

@@ -53,6 +53,22 @@ export interface SpareInventoryItem {
   expectedDays?: number;
 }
 
+export interface OutletService {
+  id: string;
+  name: string;
+  category: string;
+  basePriceInr: number;
+  durationMins: number;
+  isActive?: boolean;
+}
+
+export interface OutletWorkingHour {
+  dayOfWeek: number;
+  openTime: string;
+  closeTime: string;
+  isClosed: boolean;
+}
+
 export interface ServiceOutlet {
   id: string;
   name: string;
@@ -68,6 +84,8 @@ export interface ServiceOutlet {
   phone: string;
   operatingHours: string;
   isOpenNow: boolean;
+  workingHours?: OutletWorkingHour[];
+  slotIntervalMins?: number;
   sosEnabled: boolean;
   isVerified: boolean;
   verificationStatus: 'approved' | 'pending' | 'suspended' | 'rejected';
@@ -77,12 +95,14 @@ export interface ServiceOutlet {
   complaintsCount: number;
   qualityFlagged: boolean;
   servicesOffered: string[];
+  serviceCatalog?: OutletService[];
   supportedBrands: string[];
   capacityPerSlot: number;
   bookedSlots: Record<string, string[]>; // date -> array of slot labels
-  subscriptionPlan: 'garage_launch_49' | 'garage_monthly_499' | 'garage_yearly_4999' | 'showroom_monthly_4999' | 'showroom_yearly_50000' | 'call_only_free';
-  subscriptionStatus: 'active' | 'expiring_soon' | 'expired' | 'pending_payment';
-  renewalDate: string;
+  subscriptionPlan: string;
+  subscriptionPlanCode?: string;
+  subscriptionStatus?: string;
+  renewalDate?: string;
   extraSupervisorsCount: number;
   sparesInventory: SpareInventoryItem[];
   ownerName?: string;
@@ -109,7 +129,10 @@ export interface Supervisor {
   name: string;
   phone: string;
   active: boolean;
-  permissions: {
+  isExtraSeat?: boolean;
+  subscriptionStatus?: string;
+  subscriptionPlanCode?: string;
+  permissions?: {
     assignMechanics: boolean;
     createWalkIns: boolean;
     updateParts: boolean;
@@ -166,7 +189,7 @@ export interface SOSRequest {
   assignedMechanicName?: string;
   garageDistanceKm: number;
   etaMinutes: number;
-  bikeSosFee: number; // Always ₹50
+  bikeSosFee: number;
   garageBaseFee: number; // ₹250 for first 5 km
   extraKmFee: number; // ₹10 per additional km
   totalGarageFee: number;
@@ -265,12 +288,12 @@ export interface MarketplaceVehicle {
   price: number;
   area: string;
   sellerName: string;
-  sellerType: 'Authorised Dealer' | 'Verified Exchange Dealer' | 'Individual Rider';
+  sellerType: string;
   verified: boolean;
   regNumberMasked: string;
   description: string;
-  imageUrl: string;
-  status: 'approved' | 'pending_review' | 'rejected';
+  imageUrl?: string;
+  status: 'approved' | 'pending_review' | 'rejected' | 'inactive';
   enquiriesCount: number;
 }
 
@@ -281,11 +304,11 @@ export interface SparePartListing {
   category: string;
   compatibleModels: string[];
   price: number;
-  stockStatus: 'In Stock' | 'Low Stock' | 'Order 2 Days';
+  stockStatus: string;
   shopName: string;
   area: string;
-  distanceKm: number;
-  imageUrl: string;
+  distanceKm?: number;
+  imageUrl?: string;
 }
 
 export interface RefundRecord {
@@ -295,7 +318,7 @@ export interface RefundRecord {
   riderName: string;
   amount: number; // ₹50
   reason: string;
-  eligibility: 'Eligible — No Garage Accepted' | 'Eligible — Unable to Service On-Site' | 'Ineligible';
+  eligibility: string;
   status: RefundStatus;
   paymentRef: string;
   createdAt: string;
@@ -307,14 +330,7 @@ export interface Complaint {
   riderName: string;
   outletId: string;
   outletName: string;
-  type:
-    | 'Poor service'
-    | 'Mechanic did not arrive'
-    | 'Incorrect charges'
-    | 'Spare parts issue'
-    | 'Vehicle damage'
-    | 'Unprofessional behaviour'
-    | 'Other';
+  type: string;
   description: string;
   status: 'new' | 'open' | 'investigating' | 'resolved' | 'rejected';
   resolutionNote?: string;
@@ -334,6 +350,17 @@ export interface SubscriptionInvoice {
   date: string;
 }
 
+export interface SubscriptionPlan {
+  id: string;
+  code: string;
+  name: string;
+  ownerType: 'GARAGE_BRANCH' | 'SHOWROOM_BRANCH' | 'EXTRA_SUPERVISOR';
+  cadence: 'MONTHLY' | 'YEARLY';
+  priceInr: number;
+  isLaunch: boolean;
+  description?: string | null;
+}
+
 export interface AppNotification {
   id: string;
   targetRole: UserRole | 'all';
@@ -346,6 +373,7 @@ export interface AppNotification {
 
 export interface SupportTicket {
   id: string;
+  displayId?: string;
   riderName: string;
   subject: string;
   status: 'open' | 'in_progress' | 'resolved';

@@ -14,6 +14,7 @@ import {
   INITIAL_REFUNDS,
   INITIAL_SOS_REQUESTS,
   INITIAL_SPARES_CATALOG,
+  INITIAL_SUBSCRIPTION_PLANS,
   INITIAL_SUPERVISORS,
   INITIAL_SUPPORT_TICKETS,
   INITIAL_VEHICLES,
@@ -23,8 +24,11 @@ import {
   DemoAccountSummary,
   getMemoryBearerToken,
   mapApiRoleToUi,
+  PartnerBranchApiDto,
   setMemoryBearerToken,
+  VehicleServiceHistoryApiDto,
 } from '../services/apiClient';
+import { openRazorpayCheckout } from '../services/razorpayCheckout';
 import { nativeBridge } from '../services/nativeBridge';
 import { socketClient } from '../services/socketClient';
 import {
@@ -37,6 +41,8 @@ import {
   LanguageCode,
   MarketplaceVehicle,
   Mechanic,
+  OutletService,
+  OutletWorkingHour,
   RefundRecord,
   RefundStatus,
   RequestedSpare,
@@ -47,6 +53,7 @@ import {
   SOSStatus,
   SparePartListing,
   SubscriptionInvoice,
+  SubscriptionPlan,
   Supervisor,
   SupportTicket,
   UserRole,
@@ -82,6 +89,7 @@ export function computeGarageSOSFee(distanceKm: number): { base: number; extra: 
 
 interface RiderProfile {
   id: string;
+  defaultAddressId?: string;
   name: string;
   phone: string;
   area: string;
@@ -116,6 +124,7 @@ interface PersistedState {
   refunds: RefundRecord[];
   complaints: Complaint[];
   invoices: SubscriptionInvoice[];
+  subscriptionPlans: SubscriptionPlan[];
   notifications: AppNotification[];
   supportTickets: SupportTicket[];
   adminTeam: AdminTeamMember[];
@@ -156,6 +165,7 @@ const EMPTY_PRODUCTION_STATE: PersistedState = {
   refunds: [],
   complaints: [],
   invoices: [],
+  subscriptionPlans: [],
   notifications: [],
   supportTickets: [],
   adminTeam: [],
@@ -196,6 +206,7 @@ const SANDBOX_FALLBACK_STATE: PersistedState = {
   refunds: INITIAL_REFUNDS,
   complaints: INITIAL_COMPLAINTS,
   invoices: INITIAL_INVOICES,
+  subscriptionPlans: INITIAL_SUBSCRIPTION_PLANS,
   notifications: INITIAL_NOTIFICATIONS,
   supportTickets: INITIAL_SUPPORT_TICKETS,
   adminTeam: INITIAL_ADMIN_TEAM,
@@ -248,6 +259,7 @@ interface AppStateContextValue extends PersistedState {
   setLanguage: (lang: LanguageCode) => void;
   updateRiderProfile: (patch: Partial<RiderProfile>) => void;
   setRiderArea: (areaName: string) => void;
+  updateRiderLocation: (location: { area: string; lat: number; lng: number; accuracy: number }) => Promise<void>;
   setSelectedVehicleId: (id: string) => void;
   setActiveGarageId: (id: string) => void;
   setActiveShowroomId: (id: string) => void;
@@ -256,7 +268,11 @@ interface AppStateContextValue extends PersistedState {
   updateVehicle: (id: string, patch: Partial<Vehicle>) => void;
   deleteVehicle: (id: string) => void;
   setPrimaryVehicle: (id: string) => void;
-  createSOSRequest: (issueSummary: string, paymentMethod: 'UPI' | 'Card') => SOSRequest | null;
+  createSOSRequest: (
+    issueSummary: string,
+    paymentMethod: 'UPI' | 'Card',
+    payment?: { paymentId: string; idempotencyKey: string }
+  ) => Promise<void>;
   acceptSOSRequest: (sosId: string, garageId: string, mechanicId?: string) => void;
   rejectSOSRequest: (sosId: string, garageId: string, reason?: string) => void;
   updateSOSStatus: (sosId: string, status: SOSStatus, mechanicId?: string) => void;
@@ -265,6 +281,22 @@ interface AppStateContextValue extends PersistedState {
   retrySOSDispatch: (sosId: string) => void;
   toggleGarageSOS: (garageId: string) => void;
   updateOutlet: (id: string, patch: Partial<ServiceOutlet>) => void;
+  createOutletService: (
+    id: string,
+    service: Omit<OutletService, 'id' | 'isActive'>
+  ) => Promise<void>;
+  updateOutletService: (
+    id: string,
+    serviceId: string,
+    patch: Partial<Omit<OutletService, 'id'>>
+  ) => Promise<void>;
+  saveOutletSchedule: (
+    id: string,
+    workingHours: OutletWorkingHour[],
+    slotIntervalMins: number
+  ) => Promise<void>;
+  saveOutletCapacity: (id: string, slotsPerWindow: number) => Promise<void>;
+  saveOutletTemporaryPause: (id: string, temporaryPause: boolean) => Promise<void>;
   registerGarage: (data: {
     name: string;
     ownerName: string;
@@ -275,13 +307,14 @@ interface AppStateContextValue extends PersistedState {
     servicesOffered: string[];
   }) => ServiceOutlet;
   verifyOutlet: (id: string, status: 'approved' | 'rejected' | 'suspended', actorRole?: string) => void;
-  toggleCallOnlyOutlet: (id: string) => void;
-  addMechanic: (m: Omit<Mechanic, 'id' | 'activeJobsCount' | 'completedJobsCount'>) => void;
-  updateMechanic: (id: string, patch: Partial<Mechanic>) => void;
+  toggleCallOnlyOutlet: (id: string) => Promise<void>;
+  addMechanic: (m: Omit<Mechanic, 'id' | 'activeJobsCount' | 'completedJobsCount'>) => Promise<void>;
+  updateMechanic: (id: string, patch: Partial<Mechanic>) => Promise<void>;
   addSupervisor: (s: Omit<Supervisor, 'id' | 'assignedJobsCount' | 'completedJobsCount'>) => void;
-  updateSupervisor: (id: string, patch: Partial<Supervisor>) => void;
+  updateSupervisor: (id: string, patch: Partial<Supervisor>) => Promise<void>;
   createBooking: (b: {
     outletId: string;
+    serviceId?: string;
     serviceType: string;
     problemDescription: string;
     date: string;
@@ -292,7 +325,7 @@ interface AppStateContextValue extends PersistedState {
     riderName?: string;
     vehicleLabel?: string;
     mechanicId?: string;
-  }) => ServiceBooking;
+  }) => Promise<string>;
   updateBookingStatus: (bookingId: string, status: BookingStatus, notes?: string) => void;
   assignSupervisorToBooking: (bookingId: string, supervisorId: string) => void;
   assignMechanicToBooking: (bookingId: string, mechanicId: string) => void;
@@ -301,7 +334,7 @@ interface AppStateContextValue extends PersistedState {
   respondToAdditionalWork: (bookingId: string, approved: boolean) => void;
   rateBooking: (bookingId: string, rating: number) => void;
   toggleFavoriteListing: (id: string) => void;
-  addMarketplaceVehicle: (v: Omit<MarketplaceVehicle, 'id' | 'status' | 'enquiriesCount'>) => void;
+  addMarketplaceVehicle: (v: Omit<MarketplaceVehicle, 'id' | 'status' | 'enquiriesCount'>) => Promise<void>;
   moderateMarketplaceVehicle: (id: string, status: 'approved' | 'rejected') => void;
   addToSparesCart: (partId: string) => void;
   removeFromSparesCart: (partId: string) => void;
@@ -309,12 +342,16 @@ interface AppStateContextValue extends PersistedState {
   updateRefundStatus: (refundId: string, status: RefundStatus) => void;
   createComplaint: (c: Omit<Complaint, 'id' | 'status' | 'createdAt'>) => void;
   updateComplaintStatus: (id: string, status: Complaint['status'], resolutionNote?: string) => void;
-  updateOutletSubscription: (outletId: string, plan: ServiceOutlet['subscriptionPlan'], amount: number, cadence: 'Monthly' | 'Yearly') => void;
+  purchaseOutletSubscription: (
+    outletId: string,
+    plan: SubscriptionPlan,
+    referenceId?: string
+  ) => Promise<void>;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   addNotification: (n: Omit<AppNotification, 'id' | 'read' | 'timestamp'>) => void;
-  addSupportMessage: (ticketId: string, sender: 'rider' | 'support', text: string) => void;
-  createSupportTicket: (subject: string, message: string) => void;
+  addSupportMessage: (ticketId: string, sender: 'rider' | 'support', text: string) => Promise<void>;
+  createSupportTicket: (subject: string, message: string) => Promise<void>;
   resetDemoState: () => void;
   activeRiderSOS: SOSRequest | undefined;
 }
@@ -344,6 +381,307 @@ function mapApiBookingStatusToUi(status: string): BookingStatus {
 
 function mapUiBookingStatusToApi(status: BookingStatus): string {
   return String(status).toUpperCase();
+}
+
+function mapServiceHistory(
+  history: VehicleServiceHistoryApiDto[],
+  vehicle: Vehicle | undefined
+): ServiceHistoryRecord[] {
+  return history.map((record) => {
+    const source = record.source.toLowerCase();
+    if (source !== 'sos' && source !== 'booking' && source !== 'walk_in') {
+      throw new Error(`Unsupported service history source returned by API: ${record.source}`);
+    }
+
+    return {
+      id: record.id,
+      vehicleId: record.vehicleId,
+      vehicleLabel: vehicle ? `${vehicle.brand} ${vehicle.model}`.trim() : '',
+      date: record.serviceDate.slice(0, 10),
+      outletName: record.outletName,
+      serviceCategory: record.serviceCategory,
+      partsReplaced: record.partsReplaced,
+      labourDetails: record.labourDetails,
+      cost: record.costInr,
+      odometer: record.odometerKm,
+      invoiceId: record.invoiceCode,
+      technicianNotes: record.technicianNotes || '',
+      source,
+    };
+  });
+}
+
+function recordValue(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
+function mapApiRefundStatus(status: unknown): RefundStatus {
+  const statuses: Record<string, RefundStatus> = {
+    NONE: 'none',
+    INITIATED: 'initiated',
+    APPROVED: 'processing',
+    PROCESSED: 'refunded',
+    REJECTED: 'failed_support',
+  };
+  const mapped = statuses[String(status || '').toUpperCase()];
+  if (!mapped) throw new Error(`Unsupported refund status returned by API: ${String(status)}`);
+  return mapped;
+}
+
+function mapApiComplaint(value: Record<string, unknown>): Complaint {
+  const statusMap: Record<string, Complaint['status']> = {
+    NEW: 'new',
+    OPEN: 'open',
+    INVESTIGATING: 'investigating',
+    RESOLVED: 'resolved',
+    REJECTED: 'rejected',
+  };
+  const rawStatus = String(value.status || '').toUpperCase();
+  const status = statusMap[rawStatus];
+  if (!status) throw new Error(`Unsupported complaint status returned by API: ${rawStatus}`);
+
+  const rider = recordValue(value.rider);
+  const user = recordValue(rider.user);
+  const profile = recordValue(user.profile);
+  const garageBranch = recordValue(value.garageBranch);
+  const showroomBranch = recordValue(value.showroomBranch);
+  const resolutions = Array.isArray(value.resolutions)
+    ? (value.resolutions as Array<Record<string, unknown>>)
+    : [];
+  const latestResolution = resolutions[0] || {};
+
+  return {
+    id: String(value.id || ''),
+    riderId: String(rider.id || value.riderId || ''),
+    riderName: String(profile.fullName || ''),
+    outletId: String(value.garageBranchId || value.showroomBranchId || ''),
+    outletName: String(garageBranch.name || showroomBranch.name || ''),
+    type: String(value.category || ''),
+    description: String(value.description || ''),
+    status,
+    resolutionNote: String(latestResolution.adminNote || latestResolution.partnerResponse || ''),
+    createdAt: String(value.createdAt || ''),
+  };
+}
+
+function mapApiRefund(value: Record<string, unknown>): RefundRecord {
+  const sosRefund = recordValue(value.sosRefund);
+  const sosRequest = recordValue(sosRefund.sosRequest);
+  const rider = recordValue(sosRequest.rider);
+  const user = recordValue(rider.user);
+  const profile = recordValue(user.profile);
+  const payment = recordValue(value.payment);
+  const eligibilityLabels: Record<string, string> = {
+    ELIGIBLE_NO_GARAGE_ACCEPTED: 'Eligible - No Garage Accepted',
+    ELIGIBLE_UNABLE_TO_SERVICE_ONSITE: 'Eligible - Unable to Service On-Site',
+    INELIGIBLE: 'Ineligible',
+  };
+  const eligibility = String(sosRefund.eligibility || '');
+
+  return {
+    id: String(value.id || ''),
+    sosRequestId: String(sosRefund.sosRequestId || ''),
+    riderId: String(value.riderId || ''),
+    riderName: String(profile.fullName || ''),
+    amount: Number(value.amountInr || 0),
+    reason: String(value.reason || ''),
+    eligibility: eligibilityLabels[eligibility] || eligibility || 'Not specified',
+    status: mapApiRefundStatus(value.status),
+    paymentRef: String(payment.razorpayPaymentId || value.code || ''),
+    createdAt: String(value.createdAt || ''),
+  };
+}
+
+function mapApiAuditLog(value: Record<string, unknown>): AuditLog {
+  return {
+    id: String(value.id || ''),
+    actor: String(value.actorName || ''),
+    role: String(value.actorRole || ''),
+    action: String(value.action || ''),
+    module: String(value.module || ''),
+    entity: String(value.entity || ''),
+    previousValue: String(value.previousValue || ''),
+    updatedValue: String(value.updatedValue || ''),
+    timestamp: String(value.createdAt || ''),
+  };
+}
+
+function getBranchHours(workingHours: PartnerBranchApiDto['workingHours']): {
+  label: string;
+  isOpenNow: boolean;
+} {
+  if (!workingHours?.length) return { label: 'Not configured', isOpenNow: false };
+
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const weekday = parts.find((part) => part.type === 'weekday')?.value;
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value);
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value);
+  const dayOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday || '');
+  const today = workingHours.find((hours) => hours.dayOfWeek === dayOfWeek);
+  if (!today || today.isClosed) return { label: 'Closed today', isOpenNow: false };
+
+  const toMinutes = (time: string) => {
+    const [hours, minutes] = time.split(':').map(Number);
+    return hours * 60 + minutes;
+  };
+  const now = hour * 60 + minute;
+  const open = toMinutes(today.openTime);
+  const close = toMinutes(today.closeTime);
+  const isOpenNow =
+    close >= open ? now >= open && now < close : now >= open || now < close;
+
+  return { label: `${today.openTime} - ${today.closeTime}`, isOpenNow };
+}
+
+function mapPartnerBranch(
+  branch: PartnerBranchApiDto,
+  type: ServiceOutlet['type']
+): { outlet: ServiceOutlet; mechanics: Mechanic[]; supervisors: Supervisor[]; invoices: SubscriptionInvoice[] } {
+  const supportedBrands =
+    type === 'showroom'
+      ? branch.showroom?.brand?.name
+        ? [branch.showroom.brand.name]
+        : []
+      : (branch.brands || []).map(({ brand }) => brand.name);
+  const subscription = branch.subscriptions?.find(
+    (item) => item.ownerType === (type === 'garage' ? 'GARAGE_BRANCH' : 'SHOWROOM_BRANCH')
+  );
+  const subscriptionPlanLabels: Record<string, string> = {
+    GARAGE_LAUNCH_49_MO: 'garage_launch_49',
+    GARAGE_STD_499_MO: 'garage_monthly_499',
+    GARAGE_PRO_4999_YR: 'garage_yearly_4999',
+    SHOWROOM_BRANCH_4999_MO: 'showroom_monthly_4999',
+    SHOWROOM_BRANCH_50000_YR: 'showroom_yearly_50000',
+  };
+  const verificationStatusMap: Record<string, ServiceOutlet['verificationStatus']> = {
+    APPROVED: 'approved',
+    PENDING: 'pending',
+    REJECTED: 'rejected',
+    SUSPENDED: 'suspended',
+  };
+  const verificationStatus = verificationStatusMap[branch.verificationStatus] || 'pending';
+  const hours = getBranchHours(branch.workingHours);
+  const lat = branch.lat;
+  const lng = branch.lng;
+  const supervisors = (branch.supervisors || []).map((supervisor) => ({
+    id: supervisor.id,
+    branchId: supervisor.showroomBranchId,
+    name: supervisor.name,
+    phone: supervisor.phone,
+    active: supervisor.active,
+    isExtraSeat: supervisor.isExtraSeat,
+    subscriptionStatus: supervisor.subscriptions?.[0]?.status.toLowerCase(),
+    subscriptionPlanCode: supervisor.subscriptions?.[0]?.plan.code,
+    assignedJobsCount: supervisor.assignedJobs,
+    completedJobsCount: supervisor.completedJobs,
+  }));
+  const mechanics = (branch.mechanics || []).map((mechanic) => ({
+    id: mechanic.id,
+    outletId: mechanic.garageBranchId || mechanic.showroomBranchId || branch.id,
+    name: mechanic.name,
+    phone: mechanic.phone,
+    skill: mechanic.specialty || mechanic.skills?.map((skill) => skill.skillName).join(', ') || 'General Service',
+    status: mechanic.status === 'AVAILABLE' ? 'available' as const : 'busy' as const,
+    activeJobsCount: mechanic.activeJobs,
+    completedJobsCount: mechanic.completedJobs,
+  }));
+  const mapInvoices = (
+    subscription: NonNullable<PartnerBranchApiDto['subscriptions']>[number],
+    supervisorName?: string
+  ): SubscriptionInvoice[] =>
+    subscription.transactions.map((transaction) => {
+      const status = transaction.status.toLowerCase();
+      return {
+        id: transaction.invoiceCode,
+        outletId: branch.id,
+        outletName: supervisorName ? `${branch.name} · ${supervisorName}` : branch.name,
+        outletType:
+          subscription.ownerType === 'GARAGE_BRANCH'
+            ? 'Garage'
+            : subscription.ownerType === 'EXTRA_SUPERVISOR'
+              ? 'Extra Supervisor'
+              : 'Showroom Branch',
+        planName: subscription.plan.name,
+        amount: transaction.amountInr,
+        cadence: subscription.plan.cadence === 'YEARLY' ? 'Yearly' : 'Monthly',
+        status: status === 'paid' ? 'paid' : status === 'failed' ? 'failed' : 'pending',
+        renewalDate: subscription.renewalDate.slice(0, 10),
+        date: (transaction.paidAt || transaction.createdAt).slice(0, 10),
+      };
+    });
+
+  return {
+    outlet: {
+      id: branch.id,
+      name: branch.name,
+      type,
+      dealerGroup: branch.showroom?.name,
+      ownerName: branch.garage?.ownerName,
+      brand: supportedBrands[0] || '',
+      area: branch.area,
+      address: branch.address,
+      lat,
+      lng,
+      mapX: Math.min(95, Math.max(5, ((lng - 78.25) / 0.35) * 100)),
+      mapY: Math.min(95, Math.max(5, ((17.55 - lat) / 0.25) * 100)),
+      phone: branch.phone,
+      operatingHours: hours.label,
+      isOpenNow: hours.isOpenNow,
+      sosEnabled: Boolean(branch.sosEnabled),
+      isVerified: branch.isVerified,
+      verificationStatus,
+      isCallOnly: branch.isCallOnly,
+      rating: branch.ratingAvg,
+      reviewCount: branch.reviewCount,
+      complaintsCount: branch.garage?.complaintsCount || 0,
+      qualityFlagged: Boolean(branch.garage?.qualityFlagged),
+      servicesOffered: (branch.services || []).filter((service) => service.isActive).map((service) => service.name),
+      serviceCatalog: (branch.services || []).map((service) => ({
+          id: service.id,
+          name: service.name,
+          category: service.category,
+          basePriceInr: service.basePriceInr,
+          durationMins: service.durationMins,
+          isActive: service.isActive,
+      })),
+      supportedBrands,
+      workingHours: branch.workingHours,
+      slotIntervalMins:
+        type === 'showroom'
+          ? branch.capacity?.slotIntervalMins || 90
+          : branch.capacities?.[0]?.slotIntervalMins || 90,
+      capacityPerSlot:
+        type === 'showroom'
+          ? branch.capacity?.slotsPerWindow || 3
+          : branch.capacities?.[0]?.slotsPerWindow || 2,
+      bookedSlots: {},
+      subscriptionPlan: subscription
+        ? subscriptionPlanLabels[subscription.plan.code] || subscription.plan.code
+        : '',
+      subscriptionPlanCode: subscription?.plan.code,
+      subscriptionStatus: subscription?.status.toLowerCase(),
+      renewalDate: subscription?.renewalDate.slice(0, 10),
+      extraSupervisorsCount: (branch.supervisors || []).filter((supervisor) => supervisor.isExtraSeat).length,
+      sparesInventory: [],
+      documents: branch.documents?.map((document) => document.docType),
+      temporaryPause: branch.temporaryPause,
+      holidayDates: branch.holidays?.map((holiday) => holiday.holidayDate.slice(0, 10)),
+    },
+    mechanics,
+    supervisors,
+    invoices: [
+      ...(branch.subscriptions || []).flatMap((item) => mapInvoices(item)),
+      ...(branch.supervisors || []).flatMap((supervisor) =>
+        (supervisor.subscriptions || []).flatMap((item) => mapInvoices(item, supervisor.name))
+      ),
+    ],
+  };
 }
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -419,6 +757,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       refunds: (payload.refunds as RefundRecord[]) || prev.refunds,
       complaints: (payload.complaints as Complaint[]) || prev.complaints,
       invoices: (payload.invoices as SubscriptionInvoice[]) || prev.invoices,
+      subscriptionPlans:
+        (payload.subscriptionPlans as SubscriptionPlan[])?.length
+          ? (payload.subscriptionPlans as SubscriptionPlan[])
+          : prev.subscriptionPlans.length
+            ? prev.subscriptionPlans
+            : INITIAL_SUBSCRIPTION_PLANS,
       notifications: (payload.notifications as AppNotification[]) || prev.notifications,
       supportTickets: (payload.supportTickets as SupportTicket[]) || prev.supportTickets,
       adminTeam: (payload.adminTeam as AdminTeamMember[]) || prev.adminTeam,
@@ -430,7 +774,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const hydrateProductionV1 = useCallback(async (user: AuthUser) => {
-    const [discoveryRes, activeSosRes, bookingsRes, mktRes, sparesRes, notifRes, complaintsRes, ticketsRes] =
+    const [
+      discoveryRes,
+      activeSosRes,
+      bookingsRes,
+      mktRes,
+      sparesRes,
+      notifRes,
+      complaintsRes,
+      ticketsRes,
+      subscriptionPlansRes,
+    ] =
       await Promise.all([
         apiClient.discoverOutlets({ lat: 17.4486, lng: 78.3908, radiusKm: 50, type: 'ALL' }),
         apiClient.getActiveSosV1(),
@@ -440,7 +794,29 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         apiClient.getNotifications(),
         apiClient.getComplaints(),
         apiClient.getSupportTickets(),
+        apiClient.getSubscriptionPlans(),
       ]);
+
+    let adminOverview: Awaited<ReturnType<typeof apiClient.adminOverview>> | undefined;
+    let mappedPartnerBranches: ReturnType<typeof mapPartnerBranch>[] = [];
+    if (user.role === 'garage') {
+      const partnerBranches = (await apiClient.getGarageMe()).branches;
+      mappedPartnerBranches = partnerBranches.map((branch) => mapPartnerBranch(branch, 'garage'));
+    } else if (user.role === 'manager' || user.role === 'supervisor') {
+      const partnerBranches = (await apiClient.getShowroomMe()).branches;
+      mappedPartnerBranches = partnerBranches.map((branch) => mapPartnerBranch(branch, 'showroom'));
+    } else if (user.role === 'admin') {
+      adminOverview = await apiClient.adminOverview();
+      mappedPartnerBranches = [
+        ...adminOverview.garages.map((branch) => mapPartnerBranch(branch, 'garage')),
+        ...adminOverview.showrooms.map((branch) => mapPartnerBranch(branch, 'showroom')),
+      ];
+    }
+
+    const partnerOutlets = mappedPartnerBranches.map((branch) => branch.outlet);
+    const partnerMechanics = mappedPartnerBranches.flatMap((branch) => branch.mechanics);
+    const partnerSupervisors = mappedPartnerBranches.flatMap((branch) => branch.supervisors);
+    const partnerInvoices = mappedPartnerBranches.flatMap((branch) => branch.invoices);
 
     const rawOutlets: Array<Record<string, unknown>> = Array.isArray(discoveryRes.outlets)
       ? (discoveryRes.outlets as Array<Record<string, unknown>>)
@@ -451,6 +827,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const mappedOutlets: ServiceOutlet[] = rawOutlets.map((o) => {
       const isShowroom = String(o.type || '').toLowerCase() === 'showroom';
+      const workingHours = Array.isArray(o.workingHours)
+        ? (o.workingHours as Array<Record<string, unknown>>).map((hours) => ({
+            dayOfWeek: Number(hours.dayOfWeek),
+            openTime: String(hours.openTime || ''),
+            closeTime: String(hours.closeTime || ''),
+            isClosed: Boolean(hours.isClosed),
+          }))
+        : [];
+      const holidayDates = Array.isArray(o.holidayDates)
+        ? o.holidayDates.map((date) => String(date))
+        : [];
+      const serviceCatalog = Array.isArray(o.services)
+        ? (o.services as Array<Record<string, unknown>>).map((service) => ({
+            id: String(service.id || ''),
+            name: String(service.name || ''),
+            category: String(service.category || ''),
+            basePriceInr: Number(service.basePriceInr || 0),
+            durationMins: Number(service.durationMins || 0),
+            isActive: true,
+          }))
+        : [];
       return {
         id: String(o.id),
         name: String(o.name || (isShowroom ? 'Authorized Showroom' : 'Garage Partner')),
@@ -463,8 +860,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         mapX: isShowroom ? 55 : 40,
         mapY: isShowroom ? 50 : 45,
         phone: String(o.phone || ''),
-        operatingHours: isShowroom ? '09:00–20:00' : '08:00–22:00',
-        isOpenNow: true,
+        operatingHours: String(o.operatingHours || 'Hours not configured'),
+        isOpenNow: Boolean(o.isOpenNow),
+        workingHours,
+        slotIntervalMins: Number(o.slotIntervalMins || 90),
+        holidayDates,
+        temporaryPause: Boolean(o.temporaryPause),
         sosEnabled: isShowroom ? false : Boolean(o.sosEnabled),
         isVerified: Boolean(o.isVerified ?? true),
         verificationStatus: String(o.verificationStatus || 'approved').toLowerCase() as ServiceOutlet['verificationStatus'],
@@ -473,22 +874,33 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         reviewCount: Number(o.reviewCount || 0),
         complaintsCount: Number(o.complaintsCount || 0),
         qualityFlagged: Boolean(o.qualityFlagged),
-        servicesOffered: [],
+        servicesOffered: serviceCatalog.map((service) => service.name),
+        serviceCatalog,
         supportedBrands: Array.isArray(o.supportedBrands) ? (o.supportedBrands as string[]) : [],
-        capacityPerSlot: isShowroom ? 3 : 2,
+        capacityPerSlot: Number(o.capacityPerSlot || (isShowroom ? 3 : 2)),
         bookedSlots: {},
-        subscriptionPlan: isShowroom ? 'showroom_monthly_4999' : 'garage_monthly_499',
-        subscriptionStatus: 'active',
+        subscriptionPlan: '',
+        subscriptionStatus: undefined,
         renewalDate: '',
         extraSupervisorsCount: 0,
         sparesInventory: [],
       };
     });
+    const outletsById = new Map<string, ServiceOutlet>(mappedOutlets.map((outlet) => [outlet.id, outlet]));
+    for (const outlet of partnerOutlets) outletsById.set(outlet.id, outlet);
 
-    const mappedSos: SOSRequest[] = (activeSosRes.sosRequests as Array<Record<string, unknown>>).map((s) => ({
+    const sosRecords = adminOverview
+      ? adminOverview.sosRequests
+      : (activeSosRes.sosRequests as Array<Record<string, unknown>>);
+    const mappedSos: SOSRequest[] = sosRecords.map((s) => {
+      const rider = recordValue(s.rider);
+      const riderUser = recordValue(rider.user);
+      const riderProfile = recordValue(riderUser.profile);
+      const sosRefund = recordValue(s.sosRefund);
+      return {
       id: String(s.id),
       riderId: String(s.riderId),
-      riderName: user.name,
+      riderName: String(s.riderName || riderProfile.fullName || user.name),
       vehicleId: String(s.vehicleId),
       vehicleLabel: String(s.code || 'Vehicle'),
       vehicleBrand: 'Bike',
@@ -510,13 +922,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         : 0,
       garageDistanceKm: Number(s.garageDistanceKm || 0),
       etaMinutes: Number(s.etaMinutes || 0),
-      bikeSosFee: Number(s.bikeSosFeeInr || 50),
-      garageBaseFee: Number(s.garageBaseFeeInr || 250),
-      extraKmFee: Number(s.extraKmFeeInr || 0),
-      totalGarageFee: Number(s.totalGarageFeeInr || 250),
+      bikeSosFee: Number(s.bikeSosFeeInr ?? 0),
+      garageBaseFee: Number(s.garageBaseFeeInr ?? 0),
+      extraKmFee: Number(s.extraKmFeeInr ?? 0),
+      totalGarageFee: Number(s.totalGarageFeeInr ?? 0),
       paymentMethod: 'UPI',
       bikeSosFeePaid: Boolean(s.bikeSosFeePaid),
-      refundStatus: 'none',
+      refundStatus: sosRefund.status ? mapApiRefundStatus(sosRefund.status) : 'none',
       createdAt: String(s.createdAt || ''),
       timeline: Array.isArray(s.statusHistory)
         ? (s.statusHistory as Array<Record<string, unknown>>).map((h) => ({
@@ -525,7 +937,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             detail: String(h.detail || ''),
           }))
         : [],
-    }));
+      };
+    });
 
     const mappedBookings: ServiceBooking[] = (bookingsRes.bookings as Array<Record<string, unknown>>).map((b) => ({
       id: String(b.id),
@@ -557,17 +970,20 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (user.role === 'rider') {
       const rRes = await apiClient.getRiderMe();
       const rp = (rRes.profile || rRes.rider || {}) as Record<string, unknown>;
+      const addresses = Array.isArray(rp.addresses) ? (rp.addresses as Array<Record<string, unknown>>) : [];
+      const defaultAddress = addresses.find((address) => Boolean(address.isDefault)) || addresses[0];
       riderProfilePatch = {
         id: String(rp.id || user.id),
+        defaultAddressId: defaultAddress?.id ? String(defaultAddress.id) : undefined,
         name: user.name,
         phone: user.phone,
-        area: String(rp.area || 'Madhapur'),
-        address: String(rp.address || ''),
-        lat: Number(rp.lat || 17.4486),
-        lng: Number(rp.lng || 78.3908),
+        area: String(defaultAddress?.area || ''),
+        address: String(defaultAddress?.fullText || ''),
+        lat: Number(defaultAddress?.lat || 0),
+        lng: Number(defaultAddress?.lng || 0),
         mapX: 34,
         mapY: 42,
-        gpsAccuracy: Number(rp.gpsAccuracyMeters || 12),
+        gpsAccuracy: 0,
         trustedContact: String(rp.trustedContactPhone || rp.trustedContact || ''),
         onboarded: Boolean(rp.onboarded ?? true),
       };
@@ -602,6 +1018,21 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             isPrimary: Boolean(v.isPrimary),
           };
         });
+        const vehicleRecords = rp.vehicles as Array<Record<string, unknown>>;
+        const histories = await Promise.all(
+          vehicleRecords.map(async (vehicleRecord) => {
+            const vehicleId = String(vehicleRecord.id);
+            const response = await apiClient.getVehicleServiceHistoryV1(vehicleId);
+            return mapServiceHistory(
+              response.history,
+              vehiclesPatch?.find((vehicle) => vehicle.id === vehicleId)
+            );
+          })
+        );
+        historyPatch = histories.flat().sort((a, b) => b.date.localeCompare(a.date));
+      } else {
+        vehiclesPatch = [];
+        historyPatch = [];
       }
     }
 
@@ -614,11 +1045,30 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? vehiclesPatch[0].id
           : prev.selectedVehicleId,
       history: historyPatch || prev.history,
-      outlets: mappedOutlets,
+      outlets: [...outletsById.values()],
+      mechanics: partnerMechanics,
+      supervisors: partnerSupervisors,
+      invoices: partnerInvoices,
+      subscriptionPlans: subscriptionPlansRes.plans,
+      activeGarageId:
+        user.role === 'garage'
+          ? partnerOutlets.some((outlet) => outlet.id === prev.activeGarageId)
+            ? prev.activeGarageId
+            : partnerOutlets.find((outlet) => outlet.id === user.outletId)?.id || partnerOutlets[0]?.id || ''
+          : '',
+      activeShowroomId:
+        user.role === 'manager' || user.role === 'supervisor'
+          ? partnerOutlets.some((outlet) => outlet.id === prev.activeShowroomId)
+            ? prev.activeShowroomId
+            : partnerOutlets.find((outlet) => outlet.id === user.outletId)?.id || partnerOutlets[0]?.id || ''
+          : '',
+      activeSupervisorId: user.role === 'supervisor' ? user.supervisorId || partnerSupervisors[0]?.id || '' : '',
       sosRequests: mappedSos,
       bookings: mappedBookings,
-      marketplaceVehicles: mktRes.listings as MarketplaceVehicle[],
-      sparesCatalog: sparesRes.spares as SparePartListing[],
+      marketplaceVehicles: adminOverview?.listings || mktRes.listings,
+      sparesCatalog: sparesRes.spares,
+      refunds: adminOverview ? adminOverview.refunds.map(mapApiRefund) : [],
+      auditLogs: adminOverview ? adminOverview.auditLogs.map(mapApiAuditLog) : [],
       notifications: (notifRes.notifications as Array<Record<string, unknown>>).map((n) => ({
         id: String(n.id),
         targetRole: String(n.targetRole || 'rider').toLowerCase() as AppNotification['targetRole'],
@@ -628,8 +1078,29 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         read: Boolean(n.isRead),
         timestamp: String(n.createdAt || ''),
       })),
-      complaints: complaintsRes.complaints as Complaint[],
-      supportTickets: ticketsRes.tickets as SupportTicket[],
+      complaints: complaintsRes.complaints.map(mapApiComplaint),
+      supportTickets: (ticketsRes.tickets as Array<Record<string, unknown>>).map((ticket) => {
+        const status = String(ticket.status || '').toLowerCase();
+        return {
+          id: String(ticket.id),
+          displayId: String(ticket.code || ticket.id),
+          riderName: user.name,
+          subject: String(ticket.subject || ''),
+          status:
+            status === 'resolved' || status === 'closed'
+              ? 'resolved'
+              : status === 'in_progress'
+                ? 'in_progress'
+                : 'open',
+          messages: Array.isArray(ticket.messages)
+            ? (ticket.messages as Array<Record<string, unknown>>).map((message) => ({
+                sender: String(message.senderRole).toUpperCase() === 'RIDER' ? 'rider' : 'support',
+                text: String(message.body || ''),
+                time: String(message.createdAt || '').slice(11, 16),
+              }))
+            : [],
+        };
+      }),
     }));
   }, []);
 
@@ -979,8 +1450,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateRiderProfile = (patch: Partial<RiderProfile>) => {
     setState((p) => ({ ...p, riderProfile: { ...p.riderProfile, ...patch } }));
-    const req = demoMode ? apiClient.updateRiderProfileSandbox(patch) : apiClient.updateRiderMe(patch);
-    req.catch((err) => reportError(err, 'Failed to save rider profile'));
+    if (demoMode) {
+      apiClient.updateRiderProfileSandbox(patch).catch((err) => reportError(err, 'Failed to save rider profile'));
+      return;
+    }
+    const apiPatch: Record<string, unknown> = {};
+    if (patch.name !== undefined) apiPatch.fullName = patch.name;
+    if (patch.trustedContact !== undefined) apiPatch.trustedContactPhone = patch.trustedContact;
+    if (Object.keys(apiPatch).length > 0) {
+      apiClient.updateRiderMe(apiPatch).catch((err) => reportError(err, 'Failed to save rider profile'));
+    }
   };
 
   const setRiderArea = (areaName: string) => {
@@ -1001,10 +1480,77 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         mapY: found.mapY,
       },
     }));
-    const req = demoMode
-      ? apiClient.updateRiderProfileSandbox({ area: areaName })
-      : apiClient.updateRiderMe(areaPatch);
-    req.catch((err) => reportError(err, 'Failed to update locality'));
+    if (demoMode) {
+      apiClient.updateRiderProfileSandbox({ area: areaName }).catch((err) => reportError(err, 'Failed to update locality'));
+      return;
+    }
+    const address = {
+      label: 'Current',
+      area: areaPatch.area,
+      fullText: areaPatch.address,
+      lat: areaPatch.lat,
+      lng: areaPatch.lng,
+      isDefault: true,
+    };
+    const req = state.riderProfile.defaultAddressId
+      ? apiClient.updateRiderAddressV1(state.riderProfile.defaultAddressId, address)
+      : apiClient.createRiderAddressV1(address);
+    req
+      .then((response) =>
+        setState((p) => ({
+          ...p,
+          riderProfile: { ...p.riderProfile, defaultAddressId: response.address.id },
+        }))
+      )
+      .catch((err) => reportError(err, 'Failed to update locality'));
+  };
+
+  const updateRiderLocation: AppStateContextValue['updateRiderLocation'] = async ({
+    area,
+    lat,
+    lng,
+    accuracy,
+  }) => {
+    const areaData = HYDERABAD_AREAS.find((candidate) => candidate.name === area);
+    if (!areaData) throw new Error('Choose a supported Hyderabad locality before saving GPS location.');
+    const addressPatch = {
+      area,
+      address: `Near ${area}, Hyderabad`,
+      lat,
+      lng,
+      mapX: areaData.mapX,
+      mapY: areaData.mapY,
+      gpsAccuracy: accuracy,
+    };
+    setState((p) => ({
+      ...p,
+      riderProfile: { ...p.riderProfile, ...addressPatch },
+    }));
+
+    try {
+      if (demoMode) {
+        await apiClient.updateRiderProfileSandbox(addressPatch);
+        return;
+      }
+      const address = {
+        label: 'Current',
+        area,
+        fullText: addressPatch.address,
+        lat,
+        lng,
+        isDefault: true,
+      };
+      const response = state.riderProfile.defaultAddressId
+        ? await apiClient.updateRiderAddressV1(state.riderProfile.defaultAddressId, address)
+        : await apiClient.createRiderAddressV1(address);
+      setState((p) => ({
+        ...p,
+        riderProfile: { ...p.riderProfile, defaultAddressId: response.address.id },
+      }));
+    } catch (error) {
+      reportError(error, 'Failed to save GPS location');
+      throw error;
+    }
   };
 
   const setSelectedVehicleId = (selectedVehicleId: string) => setState((p) => ({ ...p, selectedVehicleId }));
@@ -1097,27 +1643,30 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => clearInterval(timer);
   }, [state.sosRequests.some((s) => s.status === 'offered')]);
 
-  const createSOSRequest = (issueSummary: string, paymentMethod: 'UPI' | 'Card'): SOSRequest | null => {
-    if (activeRiderSOS) return activeRiderSOS;
+  const createSOSRequest = async (
+    issueSummary: string,
+    paymentMethod: 'UPI' | 'Card',
+    payment?: { paymentId: string; idempotencyKey: string }
+  ): Promise<void> => {
+    if (activeRiderSOS) return;
     const veh = state.vehicles.find((v) => v.id === state.selectedVehicleId) || state.vehicles[0];
     if (!veh) {
-      reportError(new Error('Add a vehicle before raising SOS.'), 'Vehicle required');
-      return null;
+      throw new Error('Add a vehicle before raising SOS.');
     }
     const rp = state.riderProfile;
     nativeBridge.triggerHaptic('sos');
 
-    if (demoMode) {
-      apiClient
-        .createSOSSandbox(issueSummary, paymentMethod, veh.id)
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Unable to create SOS'));
-      return null;
-    }
+    try {
+      if (demoMode) {
+        await apiClient.createSOSSandbox(issueSummary, paymentMethod, veh.id);
+        await refreshFromServer();
+        return;
+      }
+      if (!payment?.paymentId || !payment.idempotencyKey) {
+        throw new Error('Verified SOS fee payment is required before dispatch.');
+      }
 
-    const idempotencyKey = `sos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    apiClient
-      .createSosV1({
+      const res = await apiClient.createSosV1({
         vehicleId: veh.id,
         lat: rp.lat,
         lng: rp.lng,
@@ -1125,15 +1674,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         address: rp.address,
         gpsAccuracyMeters: rp.gpsAccuracy,
         issueSummary,
-        idempotencyKey,
+        idempotencyKey: payment.idempotencyKey,
+        paymentId: payment.paymentId,
       })
-      .then((res) => {
-        const created = res.sos as { id?: string };
-        if (created?.id) socketClient.subscribeSos(created.id);
-        return refreshFromServer();
-      })
-      .catch((err) => reportError(err, 'Failed to dispatch SOS request'));
-    return null;
+      const created = res.sos as { id?: string };
+      if (created?.id) socketClient.subscribeSos(created.id);
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to dispatch SOS request');
+      throw error;
+    }
   };
 
   const acceptSOSRequest = (sosId: string, garageId: string, mechanicId?: string) => {
@@ -1197,6 +1747,153 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       outlets: p.outlets.map((o) => (o.id === id ? { ...o, ...patch } : o)),
     }));
 
+  const createOutletService = async (
+    id: string,
+    service: Omit<OutletService, 'id' | 'isActive'>
+  ) => {
+    const outlet = state.outlets.find((item) => item.id === id);
+    if (!outlet) throw new Error('Outlet branch is not available in the current session.');
+
+    if (demoMode) {
+      const created: OutletService = { ...service, id: `service-${Date.now()}`, isActive: true };
+      setState((p) => ({
+        ...p,
+        outlets: p.outlets.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                serviceCatalog: [...(item.serviceCatalog || []), created],
+                servicesOffered: [...item.servicesOffered, created.name],
+              }
+            : item
+        ),
+      }));
+      return;
+    }
+
+    try {
+      if (outlet.type === 'garage') {
+        await apiClient.createGarageServiceV1(id, service);
+      } else {
+        await apiClient.createShowroomServiceV1(id, service);
+      }
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to create outlet service');
+      throw error;
+    }
+  };
+
+  const updateOutletService = async (
+    id: string,
+    serviceId: string,
+    patch: Partial<Omit<OutletService, 'id'>>
+  ) => {
+    const outlet = state.outlets.find((item) => item.id === id);
+    if (!outlet) throw new Error('Outlet branch is not available in the current session.');
+
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        outlets: p.outlets.map((item) => {
+          if (item.id !== id) return item;
+          const serviceCatalog = (item.serviceCatalog || []).map((service) =>
+            service.id === serviceId ? { ...service, ...patch } : service
+          );
+          return {
+            ...item,
+            serviceCatalog,
+            servicesOffered: serviceCatalog
+              .filter((service) => service.isActive !== false)
+              .map((service) => service.name),
+          };
+        }),
+      }));
+      return;
+    }
+
+    try {
+      if (outlet.type === 'garage') {
+        await apiClient.updateGarageServiceV1(id, serviceId, patch);
+      } else {
+        await apiClient.updateShowroomServiceV1(id, serviceId, patch);
+      }
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to update outlet service');
+      throw error;
+    }
+  };
+
+  const saveOutletSchedule = async (
+    id: string,
+    workingHours: OutletWorkingHour[],
+    slotIntervalMins: number
+  ) => {
+    const outlet = state.outlets.find((item) => item.id === id);
+    if (!outlet) throw new Error('Outlet branch is not available in the current session.');
+
+    if (demoMode) {
+      updateOutlet(id, { workingHours, slotIntervalMins });
+      return;
+    }
+
+    try {
+      const body = { workingHours, slotIntervalMins };
+      if (outlet.type === 'garage') {
+        await apiClient.updateGarageScheduleV1(id, body);
+      } else {
+        await apiClient.updateShowroomScheduleV1(id, body);
+      }
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to save outlet schedule');
+      throw error;
+    }
+  };
+
+  const saveOutletCapacity = async (id: string, slotsPerWindow: number) => {
+    const outlet = state.outlets.find((item) => item.id === id);
+    if (!outlet) throw new Error('Outlet branch is not available in the current session.');
+
+    if (demoMode) {
+      updateOutlet(id, { capacityPerSlot: slotsPerWindow });
+      return;
+    }
+
+    try {
+      if (outlet.type === 'garage') {
+        await apiClient.updateGarageCapacityV1(id, slotsPerWindow);
+      } else {
+        await apiClient.updateShowroomCapacityV1(id, slotsPerWindow);
+      }
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to save outlet booking capacity');
+      throw error;
+    }
+  };
+
+  const saveOutletTemporaryPause = async (id: string, temporaryPause: boolean) => {
+    const outlet = state.outlets.find((item) => item.id === id);
+    if (!outlet || outlet.type !== 'garage') {
+      throw new Error('Garage branch is not available in the current session.');
+    }
+
+    if (demoMode) {
+      updateOutlet(id, { temporaryPause });
+      return;
+    }
+
+    try {
+      await apiClient.updateGarageTemporaryPauseV1(id, temporaryPause);
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to update garage availability');
+      throw error;
+    }
+  };
+
   const registerGarage: AppStateContextValue['registerGarage'] = (data) => {
     const areaObj = HYDERABAD_AREAS.find((a) => a.name === data.area) || HYDERABAD_AREAS[0];
     const req = demoMode
@@ -1239,23 +1936,106 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const toggleCallOnlyOutlet = (id: string) =>
-    setState((p) => ({
-      ...p,
-      outlets: p.outlets.map((o) => (o.id === id ? { ...o, isCallOnly: !o.isCallOnly } : o)),
-    }));
+  const toggleCallOnlyOutlet: AppStateContextValue['toggleCallOnlyOutlet'] = async (id) => {
+    const outlet = state.outlets.find((item) => item.id === id);
+    if (!outlet) throw new Error('Outlet branch is not available in the current session.');
+    const isCallOnly = !outlet.isCallOnly;
 
-  const addMechanic = (m: Omit<Mechanic, 'id' | 'activeJobsCount' | 'completedJobsCount'>) =>
-    setState((p) => ({
-      ...p,
-      mechanics: [...p.mechanics, { ...m, id: `mech-${Date.now().toString().slice(-4)}`, activeJobsCount: 0, completedJobsCount: 0 }],
-    }));
+    if (demoMode) {
+      updateOutlet(id, { isCallOnly });
+      return;
+    }
 
-  const updateMechanic = (id: string, patch: Partial<Mechanic>) =>
-    setState((p) => ({
-      ...p,
-      mechanics: p.mechanics.map((m) => (m.id === id ? { ...m, ...patch } : m)),
-    }));
+    try {
+      if (outlet.type === 'garage') {
+        await apiClient.adminSetGarageCallOnlyV1(id, isCallOnly);
+      } else {
+        await apiClient.adminSetShowroomCallOnlyV1(id, isCallOnly);
+      }
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to update call-only status');
+      throw error;
+    }
+  };
+
+  const addMechanic: AppStateContextValue['addMechanic'] = async (mechanic) => {
+    const outlet = state.outlets.find((item) => item.id === mechanic.outletId);
+    if (!outlet) throw new Error('Outlet branch is not available in the current session.');
+
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        mechanics: [
+          ...p.mechanics,
+          {
+            ...mechanic,
+            id: `mech-${Date.now().toString().slice(-4)}`,
+            activeJobsCount: 0,
+            completedJobsCount: 0,
+          },
+        ],
+      }));
+      return;
+    }
+
+    try {
+      if (outlet.type === 'garage') {
+        await apiClient.createGarageMechanicV1({
+          garageBranchId: outlet.id,
+          name: mechanic.name,
+          phone: mechanic.phone,
+          skills: [mechanic.skill],
+        });
+      } else {
+        await apiClient.createShowroomMechanicV1(outlet.id, {
+          name: mechanic.name,
+          phone: mechanic.phone,
+          specialty: mechanic.skill,
+        });
+      }
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to add mechanic');
+      throw error;
+    }
+  };
+
+  const updateMechanic: AppStateContextValue['updateMechanic'] = async (id, patch) => {
+    const mechanic = state.mechanics.find((item) => item.id === id);
+    if (!mechanic) throw new Error('Mechanic is not available in the current session.');
+    const outlet = state.outlets.find((item) => item.id === mechanic.outletId);
+    if (!outlet) throw new Error('Mechanic branch is not available in the current session.');
+
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        mechanics: p.mechanics.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+      }));
+      return;
+    }
+
+    const body = {
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
+      ...(patch.status !== undefined
+        ? { status: patch.status === 'available' ? 'AVAILABLE' as const : 'BUSY' as const }
+        : {}),
+    };
+    if (Object.keys(body).length === 0) return;
+
+    try {
+      if (outlet.type === 'garage') {
+        await apiClient.updateGarageMechanicV1(outlet.id, id, body);
+      } else {
+        await apiClient.updateShowroomMechanicV1(outlet.id, id, body);
+      }
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to update mechanic');
+      throw error;
+    }
+  };
 
   const addSupervisor = (s: Omit<Supervisor, 'id' | 'assignedJobsCount' | 'completedJobsCount'>) =>
     setState((p) => ({
@@ -1263,62 +2043,60 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       supervisors: [...p.supervisors, { ...s, id: `sup-${Date.now().toString().slice(-4)}`, assignedJobsCount: 0, completedJobsCount: 0 }],
     }));
 
-  const updateSupervisor = (id: string, patch: Partial<Supervisor>) =>
-    setState((p) => ({
-      ...p,
-      supervisors: p.supervisors.map((s) => (s.id === id ? { ...s, ...patch } : s)),
-    }));
-
-  const createBooking: AppStateContextValue['createBooking'] = (b) => {
-    const outlet = state.outlets.find((o) => o.id === b.outletId);
-    nativeBridge.triggerHaptic('success');
+  const updateSupervisor: AppStateContextValue['updateSupervisor'] = async (id, patch) => {
+    const supervisor = state.supervisors.find((item) => item.id === id);
+    if (!supervisor) throw new Error('Supervisor is not available in the current session.');
 
     if (demoMode) {
-      apiClient
-        .createBookingSandbox(b)
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Booking failed'));
-    } else {
-      apiClient
-        .createBookingV1({
-          outletType: outlet?.type === 'showroom' ? 'SHOWROOM' : 'GARAGE',
-          outletId: b.outletId,
-          vehicleId: state.selectedVehicleId || undefined,
-          serviceType: b.serviceType,
-          problemDescription: b.problemDescription,
-          scheduledDate: b.date,
-          timeSlot: b.timeSlot,
-          sparesRequested: b.sparesRequested,
-          estimatedCostInr: b.estimatedCost,
-          isWalkIn: Boolean(b.isWalkIn),
-          walkInRiderName: b.riderName,
-          walkInVehicleLabel: b.vehicleLabel,
-        })
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Unable to create booking'));
+      setState((p) => ({
+        ...p,
+        supervisors: p.supervisors.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+      }));
+      return;
     }
 
-    return {
-      id: `BK-PENDING`,
-      riderId: state.riderProfile.id,
-      riderName: b.riderName || state.riderProfile.name,
-      riderPhoneMasked: '+91 *****',
-      vehicleId: state.selectedVehicleId,
-      vehicleLabel: b.vehicleLabel || 'Two-Wheeler',
-      vehicleBrand: 'Bike',
+    if (patch.active === undefined) {
+      throw new Error('Only supervisor activation can be updated through this action.');
+    }
+
+    try {
+      await apiClient.updateShowroomSupervisorV1(supervisor.branchId, id, patch.active);
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to update supervisor status');
+      throw error;
+    }
+  };
+
+  const createBooking: AppStateContextValue['createBooking'] = async (b) => {
+    const outlet = state.outlets.find((o) => o.id === b.outletId);
+
+    if (demoMode) {
+      const response = await apiClient.createBookingSandbox(b);
+      await refreshFromServer();
+      nativeBridge.triggerHaptic('success');
+      return response.booking.id;
+    }
+
+    if (!outlet) throw new Error('Selected service outlet is no longer available.');
+    const response = await apiClient.createBookingV1({
+      outletType: outlet.type === 'showroom' ? 'SHOWROOM' : 'GARAGE',
       outletId: b.outletId,
-      outletName: outlet?.name || 'BIKE SOS Partner',
-      outletType: outlet?.type || 'garage',
+      serviceId: b.serviceId,
+      vehicleId: state.selectedVehicleId || undefined,
       serviceType: b.serviceType,
       problemDescription: b.problemDescription,
-      date: b.date,
+      scheduledDate: b.date,
       timeSlot: b.timeSlot,
-      sparesRequested: [],
-      status: b.isWalkIn ? 'in_progress' : 'pending',
-      estimatedCost: b.estimatedCost,
-      isWalkIn: b.isWalkIn,
-      createdAt: nowDateTimeStr(),
-    };
+      sparesRequested: b.sparesRequested,
+      estimatedCostInr: b.estimatedCost,
+      isWalkIn: Boolean(b.isWalkIn),
+      walkInRiderName: b.riderName,
+      walkInVehicleLabel: b.vehicleLabel,
+    });
+    await refreshFromServer();
+    nativeBridge.triggerHaptic('success');
+    return response.booking.code || response.booking.id;
   };
 
   const updateBookingStatus = (bookingId: string, status: BookingStatus, notes?: string) => {
@@ -1384,7 +2162,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         : [...p.favoriteListingIds, id],
     }));
 
-  const addMarketplaceVehicle = (v: Omit<MarketplaceVehicle, 'id' | 'status' | 'enquiriesCount'>) => {
+  const addMarketplaceVehicle = async (v: Omit<MarketplaceVehicle, 'id' | 'status' | 'enquiriesCount'>) => {
     if (demoMode) {
       const newItem: MarketplaceVehicle = {
         ...v,
@@ -1395,22 +2173,20 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setState((p) => ({ ...p, marketplaceVehicles: [newItem, ...p.marketplaceVehicles] }));
       return;
     }
-    apiClient
-      .createMarketplaceListing({
-        categoryName: v.condition === 'New' ? 'Showroom New' : 'Verified Used',
-        condition: v.condition.toUpperCase(),
-        brand: v.brand,
-        model: v.model,
-        year: v.year,
-        kilometres: v.kilometres,
-        owners: v.owners,
-        priceInr: v.price,
-        area: v.area,
-        regNumberMasked: v.regNumberMasked,
-        description: v.description,
-      })
-      .then(() => refreshFromServer())
-      .catch((err) => reportError(err, 'Failed to submit listing'));
+    await apiClient.createMarketplaceListing({
+      categoryName: v.category,
+      condition: v.condition === 'New' ? 'NEW' : 'USED',
+      brand: v.brand,
+      model: v.model,
+      year: v.year,
+      kilometres: v.kilometres,
+      owners: v.owners,
+      priceInr: v.price,
+      area: v.area,
+      regNumberMasked: v.regNumberMasked,
+      description: v.description,
+    });
+    await refreshFromServer();
   };
 
   const moderateMarketplaceVehicle = (id: string, status: 'approved' | 'rejected') => {
@@ -1475,37 +2251,109 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const updateOutletSubscription = (
+  const purchaseOutletSubscription = async (
     outletId: string,
-    plan: ServiceOutlet['subscriptionPlan'],
-    amount: number,
-    cadence: 'Monthly' | 'Yearly'
+    plan: SubscriptionPlan,
+    referenceId = outletId
   ) => {
-    setState((p) => {
-      const outlet = p.outlets.find((o) => o.id === outletId);
-      const nextRenewal = cadence === 'Yearly' ? '2027-11-21' : '2026-12-21';
-      return {
-        ...p,
-        outlets: p.outlets.map((o) =>
-          o.id === outletId ? { ...o, subscriptionPlan: plan, subscriptionStatus: 'active', renewalDate: nextRenewal } : o
-        ),
-        invoices: [
-          {
-            id: `SUB-${Date.now().toString().slice(-4)}`,
-            outletId,
-            outletName: outlet?.name || outletId,
-            outletType: outlet?.type === 'showroom' ? 'Showroom Branch' : 'Garage',
-            planName: plan.replace(/_/g, ' ').toUpperCase(),
-            amount,
-            cadence,
-            status: 'paid',
-            renewalDate: nextRenewal,
-            date: new Date().toISOString().slice(0, 10),
-          },
-          ...p.invoices,
-        ],
+    if (demoMode) {
+      const now = new Date();
+      const renewal = new Date(now);
+      if (plan.cadence === 'YEARLY') renewal.setFullYear(renewal.getFullYear() + 1);
+      else renewal.setMonth(renewal.getMonth() + 1);
+      const renewalDate = renewal.toISOString().slice(0, 10);
+      const legacyPlanLabels: Record<string, string> = {
+        GARAGE_LAUNCH_49_MO: 'garage_launch_49',
+        GARAGE_STD_499_MO: 'garage_monthly_499',
+        GARAGE_PRO_4999_YR: 'garage_yearly_4999',
+        SHOWROOM_BRANCH_4999_MO: 'showroom_monthly_4999',
+        SHOWROOM_BRANCH_50000_YR: 'showroom_yearly_50000',
       };
-    });
+      setState((prev) => {
+        const outlet = prev.outlets.find((item) => item.id === outletId);
+        const supervisor = plan.ownerType === 'EXTRA_SUPERVISOR'
+          ? prev.supervisors.find((item) => item.id === referenceId)
+          : undefined;
+        const invoiceOutletName = supervisor ? `${outlet?.name || outletId} · ${supervisor.name}` : outlet?.name || outletId;
+        return {
+          ...prev,
+          outlets:
+            plan.ownerType === 'EXTRA_SUPERVISOR'
+              ? prev.outlets
+              : prev.outlets.map((item) =>
+                  item.id === outletId
+                    ? {
+                        ...item,
+                        subscriptionPlan: legacyPlanLabels[plan.code] || plan.code,
+                        subscriptionPlanCode: plan.code,
+                        subscriptionStatus: 'active',
+                        renewalDate,
+                      }
+                    : item
+                ),
+          supervisors:
+            plan.ownerType === 'EXTRA_SUPERVISOR'
+              ? prev.supervisors.map((item) =>
+                  item.id === referenceId
+                    ? { ...item, subscriptionStatus: 'active', subscriptionPlanCode: plan.code }
+                    : item
+                )
+              : prev.supervisors,
+          invoices: [
+            {
+              id: `SUB-${Date.now()}`,
+              outletId,
+              outletName: invoiceOutletName,
+              outletType:
+                plan.ownerType === 'GARAGE_BRANCH'
+                  ? 'Garage'
+                  : plan.ownerType === 'EXTRA_SUPERVISOR'
+                    ? 'Extra Supervisor'
+                    : 'Showroom Branch',
+              planName: plan.name,
+              amount: plan.priceInr,
+              cadence: plan.cadence === 'YEARLY' ? 'Yearly' : 'Monthly',
+              status: 'paid',
+              renewalDate,
+              date: now.toISOString().slice(0, 10),
+            },
+            ...prev.invoices,
+          ],
+        };
+      });
+      return;
+    }
+
+    try {
+      const { payment, razorpayOrder } = await apiClient.createPaymentOrder({
+        purpose: 'SUBSCRIPTION',
+        referenceId,
+        planCode: plan.code,
+        idempotencyKey: `subscription-${crypto.randomUUID()}`,
+      });
+      if (!razorpayOrder) throw new Error('Razorpay checkout details are unavailable for this subscription.');
+
+      const checkoutResponse = await openRazorpayCheckout({
+        key: razorpayOrder.keyId,
+        amount: razorpayOrder.amountPaise,
+        currency: razorpayOrder.currency,
+        orderId: razorpayOrder.orderId,
+        name: 'BIKE SOS',
+        description: plan.name,
+        customerName: authUser?.name || 'Partner',
+        phone: authUser?.phone || '',
+        referenceId,
+      });
+      await apiClient.verifyPayment({
+        paymentId: payment.id,
+        razorpayOrderId: checkoutResponse.razorpay_order_id,
+        razorpayPaymentId: checkoutResponse.razorpay_payment_id,
+        razorpaySignature: checkoutResponse.razorpay_signature,
+      });
+      await refreshFromServer();
+    } catch (err) {
+      reportError(err, 'Subscription payment could not be completed');
+    }
   };
 
   const markNotificationRead = (id: string) => {
@@ -1534,17 +2382,24 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       notifications: [{ ...n, id: `NTF-${Date.now()}`, read: false, timestamp: 'Just now' }, ...p.notifications],
     }));
 
-  const addSupportMessage = (ticketId: string, sender: 'rider' | 'support', text: string) =>
-    setState((p) => ({
-      ...p,
-      supportTickets: p.supportTickets.map((t) =>
-        t.id === ticketId
-          ? { ...t, messages: [...t.messages, { sender, text, time: nowTimeStr().slice(0, 5) }] }
-          : t
-      ),
-    }));
+  const addSupportMessage = async (ticketId: string, sender: 'rider' | 'support', text: string) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        supportTickets: p.supportTickets.map((ticket) =>
+          ticket.id === ticketId
+            ? { ...ticket, messages: [...ticket.messages, { sender, text, time: nowTimeStr().slice(0, 5) }] }
+            : ticket
+        ),
+      }));
+      return;
+    }
+    if (sender !== 'rider') throw new Error('Only rider replies can be sent from this account.');
+    await apiClient.addSupportTicketMessageV1(ticketId, text);
+    await refreshFromServer();
+  };
 
-  const createSupportTicket = (subject: string, message: string) => {
+  const createSupportTicket = async (subject: string, message: string) => {
     if (demoMode) {
       setState((p) => ({
         ...p,
@@ -1561,10 +2416,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }));
       return;
     }
-    apiClient
-      .createSupportTicketV1(subject, message)
-      .then(() => refreshFromServer())
-      .catch((err) => reportError(err, 'Failed to create support ticket'));
+    await apiClient.createSupportTicketV1(subject, message);
+    await refreshFromServer();
   };
 
   const resetDemoState = () => {
@@ -1602,6 +2455,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setLanguage,
         updateRiderProfile,
         setRiderArea,
+        updateRiderLocation,
         setSelectedVehicleId,
         setActiveGarageId,
         setActiveShowroomId,
@@ -1619,6 +2473,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         retrySOSDispatch,
         toggleGarageSOS,
         updateOutlet,
+        createOutletService,
+        updateOutletService,
+        saveOutletSchedule,
+        saveOutletCapacity,
+        saveOutletTemporaryPause,
         registerGarage,
         verifyOutlet,
         toggleCallOnlyOutlet,
@@ -1643,7 +2502,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateRefundStatus,
         createComplaint,
         updateComplaintStatus,
-        updateOutletSubscription,
+        purchaseOutletSubscription,
         markNotificationRead,
         markAllNotificationsRead,
         addNotification,

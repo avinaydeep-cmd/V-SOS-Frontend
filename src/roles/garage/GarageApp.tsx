@@ -20,9 +20,17 @@ import { RequestedSpare, SOSStatus } from '../../types/bikesos';
 import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { HyderabadMap } from '../../components/maps/HyderabadMap';
+import { BranchCapacitySettings } from '../../components/partner/BranchCapacitySettings';
+import { BranchScheduleSettings } from '../../components/partner/BranchScheduleSettings';
+import { BranchServiceCatalogSettings } from '../../components/partner/BranchServiceCatalogSettings';
 
 type GarageTab = 'dashboard' | 'sos' | 'bookings' | 'customers' | 'profile';
-type GarageProfileSub = 'mechanics' | 'subscription' | 'register' | 'settings';
+type GarageProfileSub = 'mechanics' | 'services' | 'subscription' | 'register' | 'settings';
+const DEMO_PLAN_IDS: Record<string, string> = {
+  GARAGE_LAUNCH_49_MO: 'garage_launch_49',
+  GARAGE_STD_499_MO: 'garage_monthly_499',
+  GARAGE_PRO_4999_YR: 'garage_yearly_4999',
+};
 
 export const GarageApp: React.FC = () => {
   const {
@@ -32,6 +40,11 @@ export const GarageApp: React.FC = () => {
     setActiveGarageId,
     toggleGarageSOS,
     updateOutlet,
+    createOutletService,
+    updateOutletService,
+    saveOutletSchedule,
+    saveOutletCapacity,
+    saveOutletTemporaryPause,
     registerGarage,
     sosRequests,
     acceptSOSRequest,
@@ -44,7 +57,8 @@ export const GarageApp: React.FC = () => {
     addMechanic,
     updateMechanic,
     invoices,
-    updateOutletSubscription,
+    subscriptionPlans,
+    purchaseOutletSubscription,
     complaints,
     logout,
   } = useAppState();
@@ -58,6 +72,11 @@ export const GarageApp: React.FC = () => {
   const [newMechName, setNewMechName] = useState('');
   const [newMechPhone, setNewMechPhone] = useState('');
   const [newMechSkill, setNewMechSkill] = useState('General & Roadside Repair');
+  const [mechanicSaving, setMechanicSaving] = useState(false);
+  const [mechanicError, setMechanicError] = useState<string | null>(null);
+  const [subscriptionSavingCode, setSubscriptionSavingCode] = useState<string | null>(null);
+  const [pauseSaving, setPauseSaving] = useState(false);
+  const [pauseError, setPauseError] = useState<string | null>(null);
 
   const [regName, setRegName] = useState('');
   const [regOwner, setRegOwner] = useState('');
@@ -565,12 +584,13 @@ export const GarageApp: React.FC = () => {
           </div>
         )}
 
-        {/* PROFILE TAB (Mechanics, Subscription, Register, Settings) */}
+        {/* PROFILE TAB (Mechanics, Services, Subscription, Register, Settings) */}
         {tab === 'profile' && (
           <div className="space-y-4">
             <div className="flex items-center gap-1 overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
               {[
                 { id: 'mechanics', label: `Mechanics (${garageMechs.length})`, icon: Users },
+                { id: 'services', label: 'Services', icon: Wrench },
                 { id: 'subscription', label: 'Subscription', icon: CreditCard },
                 { id: 'register', label: 'Register New', icon: UserPlus },
                 { id: 'settings', label: 'Settings', icon: Wrench },
@@ -590,21 +610,41 @@ export const GarageApp: React.FC = () => {
               ))}
             </div>
 
+            {profileSub === 'services' && (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+                <BranchServiceCatalogSettings
+                  services={garage.serviceCatalog || []}
+                  onCreate={(service) => createOutletService(garage.id, service)}
+                  onUpdate={(serviceId, patch) =>
+                    updateOutletService(garage.id, serviceId, patch)
+                  }
+                />
+              </div>
+            )}
+
             {profileSub === 'mechanics' && (
               <div className="space-y-4">
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    if (!newMechName.trim()) return;
-                    addMechanic({
-                      outletId: garage.id,
-                      name: newMechName.trim(),
-                      phone: newMechPhone.trim() || '+91 97012 00000',
-                      skill: newMechSkill,
-                      status: 'available',
-                    });
-                    setNewMechName('');
-                    setNewMechPhone('');
+                    if (!newMechName.trim() || !newMechPhone.trim() || mechanicSaving) return;
+                    setMechanicSaving(true);
+                    setMechanicError(null);
+                    try {
+                      await addMechanic({
+                        outletId: garage.id,
+                        name: newMechName.trim(),
+                        phone: newMechPhone.trim(),
+                        skill: newMechSkill,
+                        status: 'available',
+                      });
+                      setNewMechName('');
+                      setNewMechPhone('');
+                    } catch (error) {
+                      setMechanicError(error instanceof Error ? error.message : 'Unable to add mechanic.');
+                    } finally {
+                      setMechanicSaving(false);
+                    }
                   }}
                   className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs"
                 >
@@ -617,10 +657,11 @@ export const GarageApp: React.FC = () => {
                     className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
                   />
                   <input
-                    type="text"
+                    type="tel"
+                    required
                     value={newMechPhone}
                     onChange={(e) => setNewMechPhone(e.target.value)}
-                    placeholder="Mobile Number"
+                    placeholder="Mechanic mobile number"
                     className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
                   />
                   <input
@@ -632,10 +673,16 @@ export const GarageApp: React.FC = () => {
                   />
                   <button
                     type="submit"
+                    disabled={mechanicSaving}
                     className="h-11 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--primary)] font-bold text-white"
                   >
-                    <Plus className="w-4 h-4" /> Add Mechanic
+                    <Plus className="w-4 h-4" /> {mechanicSaving ? 'Saving...' : 'Add Mechanic'}
                   </button>
+                  {mechanicError && (
+                    <p role="alert" className="sm:col-span-4 text-xs text-[var(--danger)]">
+                      {mechanicError}
+                    </p>
+                  )}
                 </form>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -650,11 +697,16 @@ export const GarageApp: React.FC = () => {
                         </h4>
                         <button
                           type="button"
-                          onClick={() =>
-                            updateMechanic(m.id, {
+                          onClick={async () => {
+                            setMechanicError(null);
+                            try {
+                              await updateMechanic(m.id, {
                               status: m.status === 'available' ? 'busy' : 'available',
-                            })
-                          }
+                              });
+                            } catch (error) {
+                              setMechanicError(error instanceof Error ? error.message : 'Unable to update mechanic.');
+                            }
+                          }}
                           className={`rounded-xl px-2.5 py-1 text-[11px] font-bold min-h-[32px] ${
                             m.status === 'available'
                               ? 'bg-[var(--success)]/12 text-[var(--success)]'
@@ -677,72 +729,70 @@ export const GarageApp: React.FC = () => {
             {profileSub === 'subscription' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {[
-                    {
-                      id: 'garage_launch_49' as const,
-                      title: 'Launch Garage Plan',
-                      price: 49,
-                      cadence: 'Monthly' as const,
-                      desc: 'Risk-free launch onboarding pricing for Hyderabad garages',
-                    },
-                    {
-                      id: 'garage_monthly_499' as const,
-                      title: 'Standard Monthly',
-                      price: 499,
-                      cadence: 'Monthly' as const,
-                      desc: 'Full SOS dispatch + booking & spares priority',
-                    },
-                    {
-                      id: 'garage_yearly_4999' as const,
-                      title: 'Standard Annual',
-                      price: 4999,
-                      cadence: 'Yearly' as const,
-                      desc: 'Save 17% annually · Priority Hyderabad badge',
-                    },
-                  ].map((plan) => {
-                    const isCurrent = garage.subscriptionPlan === plan.id;
+                  {subscriptionPlans
+                    .filter((plan) => plan.ownerType === 'GARAGE_BRANCH')
+                    .map((plan) => {
+                    const isCurrent =
+                      garage.subscriptionPlanCode === plan.code || garage.subscriptionPlan === DEMO_PLAN_IDS[plan.code];
                     return (
                       <div
-                        key={plan.id}
+                        key={plan.code}
                         className={`rounded-2xl border p-5 shadow-sm flex flex-col justify-between bg-[var(--surface)] ${
                           isCurrent ? 'border-[var(--success)]' : 'border-[var(--border)]'
                         }`}
                       >
                         <div>
-                          <div className="text-xs text-[var(--text-secondary)]">{plan.cadence} Plan</div>
+                          <div className="text-xs text-[var(--text-secondary)]">
+                            {plan.cadence === 'YEARLY' ? 'Yearly' : 'Monthly'} Plan
+                          </div>
                           <h4 className="font-display text-lg font-bold text-[var(--text-primary)] mt-0.5">
-                            {plan.title}
+                            {plan.name}
                           </h4>
                           <div className="font-mono-num text-2xl font-bold text-[var(--text-primary)] my-2">
-                            ₹{plan.price.toLocaleString('en-IN')}
+                            ₹{plan.priceInr.toLocaleString('en-IN')}
                             <span className="text-xs font-normal text-[var(--text-secondary)]">
-                              /{plan.cadence === 'Yearly' ? 'yr' : 'mo'}
+                              /{plan.cadence === 'YEARLY' ? 'yr' : 'mo'}
                             </span>
                           </div>
-                          <p className="text-xs text-[var(--text-secondary)] mb-4">{plan.desc}</p>
+                          <p className="text-xs text-[var(--text-secondary)] mb-4">{plan.description}</p>
                         </div>
                         <button
                           type="button"
-                          disabled={isCurrent}
-                          onClick={() => updateOutletSubscription(garage.id, plan.id, plan.price, plan.cadence)}
+                          disabled={subscriptionSavingCode !== null}
+                          onClick={() => {
+                            setSubscriptionSavingCode(plan.code);
+                            void purchaseOutletSubscription(garage.id, plan).finally(() =>
+                              setSubscriptionSavingCode(null)
+                            );
+                          }}
                           className={`w-full h-11 rounded-xl text-xs font-bold ${
                             isCurrent
                               ? 'bg-[var(--success)]/12 text-[var(--success)] border border-[var(--success)]/35'
                               : 'bg-[var(--primary)] text-white'
                           }`}
                         >
-                          {isCurrent ? `Current Plan (Renews ${garage.renewalDate})` : 'Switch Plan'}
+                          {subscriptionSavingCode === plan.code
+                            ? 'Opening secure checkout…'
+                            : isCurrent
+                              ? `Renew Current Plan · ${garage.renewalDate || ''}`
+                              : 'Purchase / Switch Plan'}
                         </button>
                       </div>
                     );
                   })}
                 </div>
+                {subscriptionPlans.every((plan) => plan.ownerType !== 'GARAGE_BRANCH') && (
+                  <p className="text-xs text-[var(--text-secondary)]">Subscription plans are currently unavailable.</p>
+                )}
 
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
                   <h4 className="font-display text-sm font-bold text-[var(--text-primary)] mb-3">
                     Payment History
                   </h4>
                   <div className="space-y-2 text-xs">
+                    {garageInvoices.length === 0 && (
+                      <p className="text-[var(--text-secondary)]">No subscription invoices yet.</p>
+                    )}
                     {garageInvoices.map((inv) => (
                       <div
                         key={inv.id}
@@ -752,10 +802,10 @@ export const GarageApp: React.FC = () => {
                           <span className="font-mono-num font-semibold text-[var(--text-primary)]">
                             {inv.id}
                           </span>{' '}
-                          · {inv.planName}
+                          · {inv.planName} · {inv.date}
                         </div>
                         <div className="font-mono-num font-bold text-[var(--success)]">
-                          ₹{inv.amount} · {inv.status.toUpperCase()}
+                          ₹{inv.amount.toLocaleString('en-IN')} · {inv.status.toUpperCase()} · renews {inv.renewalDate}
                         </div>
                       </div>
                     ))}
@@ -774,7 +824,7 @@ export const GarageApp: React.FC = () => {
                     Garage Partner Registration
                   </h3>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Requires BIKE SOS Admin verification before activating 24/7 SOS dispatch. Launch pricing: ₹49/mo.
+                    Requires BIKE SOS Admin verification before activating 24/7 SOS dispatch. Subscription pricing is loaded from the server.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -857,40 +907,43 @@ export const GarageApp: React.FC = () => {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <label className="block text-[var(--text-secondary)] mb-1">Operating Hours</label>
-                    <input
-                      type="text"
-                      value={garage.operatingHours}
-                      onChange={(e) => updateOutlet(garage.id, { operatingHours: e.target.value })}
-                      className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[var(--text-secondary)] mb-1">Slot Capacity</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={garage.capacityPerSlot}
-                      onChange={(e) =>
-                        updateOutlet(garage.id, { capacityPerSlot: Number(e.target.value) || 2 })
-                      }
-                      className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
-                    />
-                  </div>
-                </div>
+                <BranchScheduleSettings
+                  workingHours={garage.workingHours}
+                  slotIntervalMins={garage.slotIntervalMins}
+                  onSave={(workingHours, slotIntervalMins) =>
+                    saveOutletSchedule(garage.id, workingHours, slotIntervalMins)
+                  }
+                />
+
+                <BranchCapacitySettings
+                  capacityPerSlot={garage.capacityPerSlot}
+                  maxCapacity={10}
+                  onSave={(slotsPerWindow) => saveOutletCapacity(garage.id, slotsPerWindow)}
+                />
 
                 <label className="flex items-center gap-2.5 text-xs text-[var(--text-primary)] cursor-pointer min-h-[36px]">
                   <input
                     type="checkbox"
                     checked={Boolean(garage.temporaryPause)}
-                    onChange={(e) => updateOutlet(garage.id, { temporaryPause: e.target.checked })}
+                    disabled={pauseSaving}
+                    onChange={async (e) => {
+                      setPauseSaving(true);
+                      setPauseError(null);
+                      try {
+                        await saveOutletTemporaryPause(garage.id, e.target.checked);
+                      } catch (error) {
+                        setPauseError(
+                          error instanceof Error ? error.message : 'Unable to update garage availability.'
+                        );
+                      } finally {
+                        setPauseSaving(false);
+                      }
+                    }}
                     className="accent-[#D92732] w-4 h-4"
                   />
-                  <span>Temporary Holiday / Pause New SOS Dispatches</span>
+                  <span>Temporarily pause new bookings and SOS dispatches</span>
                 </label>
+                {pauseError && <p role="alert" className="text-xs text-[var(--danger)]">{pauseError}</p>}
 
                 <div className="pt-2 border-t border-[var(--border)] space-y-2">
                   <div className="text-xs font-semibold text-[var(--text-primary)]">App Theme</div>

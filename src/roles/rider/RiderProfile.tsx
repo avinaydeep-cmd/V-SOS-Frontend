@@ -36,12 +36,50 @@ export const RiderProfile: React.FC = () => {
 
   const [replyText, setReplyText] = useState('');
   const [newSubject, setNewSubject] = useState('');
+  const [newTicketMessage, setNewTicketMessage] = useState('');
+  const [supportError, setSupportError] = useState<string | null>(null);
+  const [supportSending, setSupportSending] = useState(false);
+  const [ticketCreating, setTicketCreating] = useState(false);
   const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
 
   const mySOS = sosRequests.filter((s) => s.riderId === riderProfile.id);
   const myRefunds = refunds.filter((r) => r.riderId === riderProfile.id);
   const activeTicket = supportTickets[0];
+
+  const handleSendSupportReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const message = replyText.trim();
+    if (!message || !activeTicket || supportSending) return;
+    setSupportSending(true);
+    setSupportError(null);
+    try {
+      await addSupportMessage(activeTicket.id, 'rider', message);
+      setReplyText('');
+    } catch (error) {
+      setSupportError(error instanceof Error ? error.message : 'Unable to send your message.');
+    } finally {
+      setSupportSending(false);
+    }
+  };
+
+  const handleCreateSupportTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const subject = newSubject.trim();
+    const message = newTicketMessage.trim();
+    if (!subject || !message || ticketCreating) return;
+    setTicketCreating(true);
+    setSupportError(null);
+    try {
+      await createSupportTicket(subject, message);
+      setNewSubject('');
+      setNewTicketMessage('');
+    } catch (error) {
+      setSupportError(error instanceof Error ? error.message : 'Unable to create your support ticket.');
+    } finally {
+      setTicketCreating(false);
+    }
+  };
 
   const handleExportData = () => {
     const payload = JSON.stringify({ riderProfile, mySOS, myRefunds }, null, 2);
@@ -263,7 +301,7 @@ export const RiderProfile: React.FC = () => {
               </h4>
             </div>
             <span className="font-mono-num text-xs font-semibold text-[var(--success)]">
-              Ticket {activeTicket?.id}
+              {activeTicket ? `Ticket ${activeTicket.displayId || activeTicket.id}` : 'No open ticket'}
             </span>
           </div>
 
@@ -283,56 +321,60 @@ export const RiderProfile: React.FC = () => {
             ))}
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!replyText.trim() || !activeTicket) return;
-              addSupportMessage(activeTicket.id, 'rider', replyText.trim());
-              setReplyText('');
-            }}
-            className="flex gap-2"
-          >
+          <form onSubmit={handleSendSupportReply} className="flex gap-2">
             <input
               type="text"
               value={replyText}
+              disabled={!activeTicket || supportSending}
               onChange={(e) => setReplyText(e.target.value)}
               placeholder="Message support team..."
               className="flex-1 h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 text-xs text-[var(--text-primary)]"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1 rounded-xl bg-[var(--primary)] px-4 text-xs font-semibold text-white min-h-[44px]"
+              disabled={!activeTicket || supportSending || !replyText.trim()}
+              className="inline-flex items-center gap-1 rounded-xl bg-[var(--primary)] px-4 text-xs font-semibold text-white min-h-[44px] disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Send</span>
+              <span>{supportSending ? 'Sending...' : 'Send'}</span>
             </button>
           </form>
+          {supportError && (
+            <p className="text-xs text-[var(--danger)]" role="alert">
+              {supportError}
+            </p>
+          )}
         </div>
 
         <div className="border-t border-[var(--border)] pt-4 space-y-2">
           <div className="text-xs font-semibold text-[var(--text-primary)]">
             Open a New Support Ticket
           </div>
-          <div className="flex gap-2">
+          <form onSubmit={handleCreateSupportTicket} className="space-y-2">
             <input
               type="text"
+              required
               value={newSubject}
               onChange={(e) => setNewSubject(e.target.value)}
               placeholder="e.g. Refund status for SOS-9041..."
-              className="flex-1 h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 text-xs text-[var(--text-primary)]"
+              className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 text-xs text-[var(--text-primary)]"
+            />
+            <textarea
+              required
+              value={newTicketMessage}
+              onChange={(e) => setNewTicketMessage(e.target.value)}
+              placeholder="Describe how our support team can help..."
+              rows={3}
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]"
             />
             <button
-              type="button"
-              onClick={() => {
-                if (!newSubject.trim()) return;
-                createSupportTicket(newSubject.trim(), newSubject.trim());
-                setNewSubject('');
-              }}
-              className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-4 text-xs font-semibold text-[var(--text-primary)] min-h-[44px]"
+              type="submit"
+              disabled={ticketCreating || !newSubject.trim() || !newTicketMessage.trim()}
+              className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-4 text-xs font-semibold text-[var(--text-primary)] min-h-[44px] disabled:opacity-50"
             >
-              Create
+              {ticketCreating ? 'Creating...' : 'Create'}
             </button>
-          </div>
+          </form>
         </div>
       </div>
     </div>

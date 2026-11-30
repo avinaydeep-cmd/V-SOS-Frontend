@@ -53,6 +53,8 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
   const [sellArea, setSellArea] = useState(riderProfile.area);
   const [sellDesc, setSellDesc] = useState('Well maintained with full BIKE SOS service history.');
   const [sellSubmitted, setSellSubmitted] = useState(false);
+  const [sellSubmitting, setSellSubmitting] = useState(false);
+  const [sellError, setSellError] = useState<string | null>(null);
 
   const approvedListings = useMemo(() => {
     return marketplaceVehicles.filter((m) => {
@@ -83,29 +85,38 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
     );
   };
 
-  const handleSellSubmit = (e: React.FormEvent) => {
+  const handleSellSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const catMeta = BRAND_MODELS[sellBrand]?.find((m) => m.name === sellModel)?.category;
     const categoryLabel =
       catMeta === 'ev' ? 'Electric' : catMeta === 'scooter' ? 'Scooter' : 'Motorcycle';
-    addMarketplaceVehicle({
-      condition: 'Used',
-      category: categoryLabel,
-      brand: sellBrand,
-      model: sellModel,
-      year: sellYear,
-      kilometres: sellKm,
-      owners: sellOwners,
-      price: sellPrice,
-      area: sellArea,
-      sellerName: riderProfile.name,
-      sellerType: 'Individual Rider',
-      verified: true,
-      regNumberMasked: `${sellReg.slice(0, 6)}****`,
-      description: sellDesc,
-      imageUrl: catMeta === 'scooter' ? IMAGES.scooter : catMeta === 'cruiser' ? IMAGES.cruiser : IMAGES.sport,
-    });
-    setSellSubmitted(true);
+    setSellSubmitting(true);
+    setSellError(null);
+    setSellSubmitted(false);
+    try {
+      await addMarketplaceVehicle({
+        condition: 'Used',
+        category: categoryLabel,
+        brand: sellBrand,
+        model: sellModel,
+        year: sellYear,
+        kilometres: sellKm,
+        owners: sellOwners,
+        price: sellPrice,
+        area: sellArea,
+        sellerName: riderProfile.name,
+        sellerType: 'Individual Rider',
+        verified: true,
+        regNumberMasked: `${sellReg.slice(0, 6)}****`,
+        description: sellDesc,
+        imageUrl: catMeta === 'scooter' ? IMAGES.scooter : catMeta === 'cruiser' ? IMAGES.cruiser : IMAGES.sport,
+      });
+      setSellSubmitted(true);
+    } catch (err) {
+      setSellError(err instanceof Error ? err.message : 'Failed to submit listing');
+    } finally {
+      setSellSubmitting(false);
+    }
   };
 
   const cartItems = sparesCart
@@ -353,7 +364,8 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                     </p>
                     <p className="text-[11px] text-[var(--text-secondary)]">
                       <MapPin className="inline w-3 h-3 mr-1" />
-                      {part.shopName} ({part.area} · {part.distanceKm} km)
+                      {part.shopName} ({part.area}
+                      {part.distanceKm !== undefined ? ` · ${part.distanceKm} km` : ''})
                     </p>
                     <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
                       <span className="font-mono-num text-base font-bold text-[var(--text-primary)]">
@@ -561,10 +573,17 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
 
             <button
               type="submit"
+              disabled={sellSubmitting}
               className="w-full h-12 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
             >
-              Submit Listing for Admin Review
+              {sellSubmitting ? 'Submitting...' : 'Submit Listing for Admin Review'}
             </button>
+
+            {sellError && (
+              <div role="alert" className="rounded-xl border border-[var(--danger)]/35 bg-[var(--danger)]/10 p-3 text-xs text-[var(--danger)]">
+                {sellError}
+              </div>
+            )}
 
             {sellSubmitted && (
               <div className="rounded-xl bg-[var(--success)]/12 border border-[var(--success)]/35 p-3 text-xs font-medium text-[var(--success)] flex items-center gap-2">
