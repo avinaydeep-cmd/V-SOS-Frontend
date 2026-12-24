@@ -1,10 +1,14 @@
 import {
   AuthRole,
   AuthUser,
+  AdminTeamMember,
+  MarketplaceEnquiryRecord,
   MarketplaceVehicle,
   OutletService,
   OutletWorkingHour,
+  SparePartCheckoutRecord,
   SparePartListing,
+  SparePartOrderRecord,
   SubscriptionPlan,
 } from '../types/bikesos';
 import { nativeBridge } from './nativeBridge';
@@ -177,10 +181,48 @@ interface MarketplaceListingApiDto {
   images?: Array<{ url?: string }>;
   status: 'APPROVED' | 'PENDING_REVIEW' | 'REJECTED' | 'INACTIVE';
   enquiriesCount: number;
+  createdAt?: string;
+  moderation?: { status: string; note: string | null; moderatedAt: string } | null;
+}
+
+export interface AdminOverviewKpis {
+  ridersCount: number;
+  garagesCount: number;
+  showroomsCount: number;
+  bookingsCount: number;
+  totalSosCount: number;
+  activeSosCount: number;
+  failedSosCount: number;
+  pendingRefundsCount: number;
+  openComplaintsCount: number;
+}
+
+export interface AdminOverviewAnalytics {
+  sosTrend: Array<{ day: string; requests: number; accepted: number }>;
+  demandZones: Array<{ area: string; requests: number }>;
+}
+
+export interface AdminRiderDirectoryEntry {
+  id: string;
+  name: string;
+  phone: string;
+  area: string | null;
+  createdAt: string;
+  vehicleCount: number;
+  vehicles: Array<{ id: string; brand: string; model: string; regNumber: string }>;
+}
+
+export interface AdminRiderDirectoryPage {
+  riders: AdminRiderDirectoryEntry[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }
 
 interface AdminOverviewResponseDto {
-  kpis: Record<string, number>;
+  kpis: AdminOverviewKpis;
+  analytics: AdminOverviewAnalytics;
   garages: PartnerBranchApiDto[];
   showrooms: PartnerBranchApiDto[];
   sosRequests: Array<Record<string, unknown>>;
@@ -195,15 +237,19 @@ interface AdminOverviewResponseDto {
 
 interface SparePartApiDto {
   id: string;
+  branchId?: string | null;
+  branchType?: 'GARAGE' | 'SHOWROOM' | null;
   name: string;
   brand: string;
   category: string;
   compatibleModels: string[];
   priceInr: number;
   stockStatus: string;
+  stockQuantity: number;
+  isActive: boolean;
   area: string;
   imageUrl?: string;
-  seller: { name: string };
+  seller: { name: string; phone?: string; sellerType?: string };
 }
 
 function mapMarketplaceListing(dto: MarketplaceListingApiDto): MarketplaceVehicle {
@@ -221,6 +267,7 @@ function mapMarketplaceListing(dto: MarketplaceListingApiDto): MarketplaceVehicl
 
   return {
     id: dto.id,
+    code: dto.code,
     condition: dto.condition === 'NEW' ? 'New' : 'Used',
     category,
     brand: dto.brand,
@@ -238,18 +285,24 @@ function mapMarketplaceListing(dto: MarketplaceListingApiDto): MarketplaceVehicl
     imageUrl: dto.images?.find((image) => image.url)?.url,
     status: statusMap[dto.status],
     enquiriesCount: dto.enquiriesCount,
+    moderationNote: dto.moderation?.note,
+    createdAt: dto.createdAt,
   };
 }
 
 function mapSparePart(dto: SparePartApiDto): SparePartListing {
   return {
     id: dto.id,
+    outletId: dto.branchId || undefined,
+    outletType: dto.branchType === 'SHOWROOM' ? 'showroom' : dto.branchType === 'GARAGE' ? 'garage' : undefined,
     name: dto.name,
     brand: dto.brand,
     category: dto.category,
     compatibleModels: dto.compatibleModels,
     price: dto.priceInr,
     stockStatus: dto.stockStatus,
+    stockQuantity: dto.stockQuantity,
+    isActive: dto.isActive,
     shopName: dto.seller.name,
     area: dto.area,
     imageUrl: dto.imageUrl,
@@ -275,13 +328,17 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
+      const isNative = nativeBridge.isNative();
       const refreshToken = await nativeBridge.getRefreshToken();
-      if (!refreshToken) return null;
+      if (isNative && !refreshToken) return null;
       const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'BikeSOS' },
         credentials: 'include',
-        body: JSON.stringify({ refreshToken }),
+        body: JSON.stringify({
+          platform: isNative ? 'android' : 'web',
+          ...(refreshToken ? { refreshToken } : {}),
+        }),
       });
       if (!res.ok) {
         memoryAccessToken = null;
@@ -290,11 +347,11 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
       }
       const json = (await res.json()) as {
         success: boolean;
-        data?: { accessToken: string; refreshToken: string };
+        data?: { accessToken: string; refreshToken?: string };
       };
       if (json.success && json.data) {
         memoryAccessToken = json.data.accessToken;
-        await nativeBridge.setRefreshToken(json.data.refreshToken);
+        await nativeBridge.setRefreshToken(json.data.refreshToken ?? null);
         return json.data.accessToken;
       }
       return null;
@@ -369,6 +426,30 @@ export const apiClient = {
     });
   },
 
+  requestPasswordResetOtpV1(countryCode: string, phone: string) {
+    return v1<{
+      accepted: boolean;
+      expiresInSeconds: number;
+      resendCooldownSeconds: number;
+      devOtpHint?: string;
+    }>('/auth/password/forgot/request', {
+      method: 'POST',
+      body: JSON.stringify({ countryCode, phone }),
+    });
+  },
+
+  resetPasswordWithOtpV1(params: {
+    countryCode: string;
+    phone: string;
+    otp: string;
+    newPassword: string;
+  }) {
+    return v1<{ updated: boolean }>('/auth/password/forgot/reset', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  },
+
   async verifyOtpV1(params: {
     countryCode: string;
     phone: string;
@@ -379,7 +460,7 @@ export const apiClient = {
   }) {
     const data = await v1<{
       accessToken: string;
-      refreshToken: string;
+      refreshToken?: string;
       user: {
         id: string;
         phone: string;
@@ -395,7 +476,7 @@ export const apiClient = {
       body: JSON.stringify(params),
     });
     memoryAccessToken = data.accessToken;
-    await nativeBridge.setRefreshToken(data.refreshToken);
+    await nativeBridge.setRefreshToken(data.refreshToken ?? null);
     return data;
   },
 
@@ -408,7 +489,7 @@ export const apiClient = {
   }) {
     const data = await v1<{
       accessToken: string;
-      refreshToken: string;
+      refreshToken?: string;
       user: {
         id: string;
         phone: string;
@@ -424,7 +505,7 @@ export const apiClient = {
       body: JSON.stringify(params),
     });
     memoryAccessToken = data.accessToken;
-    await nativeBridge.setRefreshToken(data.refreshToken);
+    await nativeBridge.setRefreshToken(data.refreshToken ?? null);
     return data;
   },
 
@@ -438,7 +519,7 @@ export const apiClient = {
   }) {
     const data = await v1<{
       accessToken: string;
-      refreshToken: string;
+      refreshToken?: string;
       user: {
         id: string;
         phone: string;
@@ -454,7 +535,7 @@ export const apiClient = {
       body: JSON.stringify(params),
     });
     memoryAccessToken = data.accessToken;
-    await nativeBridge.setRefreshToken(data.refreshToken);
+    await nativeBridge.setRefreshToken(data.refreshToken ?? null);
     return data;
   },
 
@@ -474,7 +555,7 @@ export const apiClient = {
   }) {
     const data = await v1<{
       accessToken: string;
-      refreshToken: string;
+      refreshToken?: string;
       user: {
         id: string;
         phone: string;
@@ -490,7 +571,7 @@ export const apiClient = {
       body: JSON.stringify(params),
     });
     memoryAccessToken = data.accessToken;
-    await nativeBridge.setRefreshToken(data.refreshToken);
+    await nativeBridge.setRefreshToken(data.refreshToken ?? null);
     return data;
   },
 
@@ -857,6 +938,32 @@ export const apiClient = {
     });
   },
 
+  assignBookingMechanicV1(bookingId: string, mechanicId: string) {
+    return v1(`/bookings/${encodeURIComponent(bookingId)}/assign-mechanic`, {
+      method: 'PATCH',
+      body: JSON.stringify({ mechanicId }),
+    });
+  },
+
+  respondBookingSpareV1(
+    bookingId: string,
+    index: number,
+    response: 'in_stock' | 'ordered' | 'not_available',
+    expectedDate?: string
+  ) {
+    return v1(`/bookings/${encodeURIComponent(bookingId)}/spares/respond`, {
+      method: 'POST',
+      body: JSON.stringify({ index, response, expectedDate }),
+    });
+  },
+
+  rateBookingV1(bookingId: string, score: number) {
+    return v1(`/bookings/${encodeURIComponent(bookingId)}/rating`, {
+      method: 'POST',
+      body: JSON.stringify({ score }),
+    });
+  },
+
   requestAdditionalWorkV1(bookingId: string, description: string, costInr: number) {
     return v1(`/bookings/${encodeURIComponent(bookingId)}/additional-work`, {
       method: 'POST',
@@ -928,7 +1035,12 @@ export const apiClient = {
     return { listings: response.listings.map(mapMarketplaceListing) };
   },
 
-  createMarketplaceListing(body: {
+  async getMyMarketplaceListings() {
+    const response = await v1<{ listings: MarketplaceListingApiDto[] }>('/marketplace/listings/mine');
+    return { listings: response.listings.map(mapMarketplaceListing) };
+  },
+
+  async createMarketplaceListing(body: {
     categoryName: MarketplaceVehicle['category'];
     condition: 'NEW' | 'USED';
     brand: string;
@@ -942,12 +1054,110 @@ export const apiClient = {
     description: string;
     imageKeys?: string[];
   }) {
-    return v1('/marketplace/listings', { method: 'POST', body: JSON.stringify(body) });
+    const response = await v1<{ listing: MarketplaceListingApiDto }>('/marketplace/listings', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    return { listing: mapMarketplaceListing(response.listing) };
+  },
+
+  createMarketplaceEnquiry(listingId: string, message: string) {
+    return v1<{ enquiry: { id: string; status: string } }>(
+      `/marketplace/listings/${encodeURIComponent(listingId)}/enquiries`,
+      { method: 'POST', body: JSON.stringify({ message }) }
+    );
+  },
+
+  async getMyMarketplaceEnquiries() {
+    return v1<{ enquiries: MarketplaceEnquiryRecord[] }>('/marketplace/listings/my-enquiries');
+  },
+
+  updateMarketplaceEnquiry(enquiryId: string, status: 'CONTACTED' | 'CLOSED') {
+    return v1(`/marketplace/listings/enquiries/${encodeURIComponent(enquiryId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
   },
 
   async getSpareParts() {
     const response = await v1<{ spares: SparePartApiDto[] }>('/marketplace/spares');
     return { spares: response.spares.map(mapSparePart) };
+  },
+
+  async getPartnerSpareParts(branchId: string, branchType: 'GARAGE' | 'SHOWROOM') {
+    const params = new URLSearchParams({ branchId, branchType });
+    const response = await v1<{ spares: SparePartApiDto[] }>(`/marketplace/spares/mine?${params.toString()}`);
+    return { spares: response.spares.map(mapSparePart) };
+  },
+
+  async createPartnerSparePart(body: {
+    branchId: string;
+    branchType: 'GARAGE' | 'SHOWROOM';
+    name: string;
+    brand: string;
+    category: string;
+    compatibleModels: string[];
+    priceInr: number;
+    stockQuantity: number;
+  }) {
+    const response = await v1<{ spare: SparePartApiDto }>('/marketplace/spares', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    return { spare: mapSparePart(response.spare) };
+  },
+
+  async updatePartnerSparePart(
+    sparePartId: string,
+    body: Partial<{
+      name: string;
+      brand: string;
+      category: string;
+      compatibleModels: string[];
+      priceInr: number;
+      stockQuantity: number;
+      isActive: boolean;
+    }>
+  ) {
+    const response = await v1<{ spare: SparePartApiDto }>(`/marketplace/spares/${encodeURIComponent(sparePartId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+    return { spare: mapSparePart(response.spare) };
+  },
+
+  async getPartnerSpareOrders() {
+    return v1<{ orders: SparePartOrderRecord[] }>('/marketplace/spares/orders');
+  },
+
+  async updatePartnerSpareOrder(orderId: string, status: 'CONFIRMED' | 'DECLINED' | 'FULFILLED') {
+    await v1<{ order: unknown }>(`/marketplace/spares/orders/${encodeURIComponent(orderId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  createSpareHoldRequest(body: {
+    idempotencyKey: string;
+    items: Array<{ sparePartId: string; quantity: number }>;
+  }) {
+    return v1<{
+      checkout: {
+        id: string;
+        createdAt: string;
+        orders: Array<{
+          id: string;
+          code: string;
+          status: 'HOLD_REQUESTED';
+          totalInr: number;
+          items: Array<{ partName: string; quantity: number; unitPriceInr: number }>;
+        }>;
+      };
+    }>('/marketplace/spares/orders', { method: 'POST', body: JSON.stringify(body) });
+  },
+
+  getMySpareHoldRequests() {
+    return v1<{ checkouts: SparePartCheckoutRecord[] }>('/marketplace/spares/orders/mine');
   },
 
   getComplaints() {
@@ -996,6 +1206,37 @@ export const apiClient = {
     });
   },
 
+  async uploadMarketplaceImage(file: File) {
+    const { uploadUrl, objectKey } = await apiClient.presignUpload('marketplace', file.type, file.size);
+    try {
+      const uploadResponse = await fetch(uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type },
+        body: file,
+      });
+      if (!uploadResponse.ok) {
+        throw new Error(`Image upload failed with status ${uploadResponse.status}.`);
+      }
+      return objectKey;
+    } catch (uploadError) {
+      try {
+        await apiClient.deleteMarketplaceUpload(objectKey);
+      } catch (cleanupError) {
+        const uploadMessage = uploadError instanceof Error ? uploadError.message : 'Unknown upload error';
+        const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : 'Unknown cleanup error';
+        throw new Error(`${uploadMessage} Cleanup also failed: ${cleanupMessage}`);
+      }
+      throw uploadError;
+    }
+  },
+
+  deleteMarketplaceUpload(objectKey: string) {
+    return v1('/uploads/marketplace-object', {
+      method: 'DELETE',
+      body: JSON.stringify({ objectKey }),
+    });
+  },
+
   diagnoseBikeDoctor(body: {
     vehicleBrand: string;
     vehicleModel: string;
@@ -1023,6 +1264,29 @@ export const apiClient = {
       ...response,
       listings: response.listings.map(mapMarketplaceListing),
     };
+  },
+
+  adminRiders(params: { page: number; limit: number; search?: string }) {
+    const query = new URLSearchParams({
+      page: String(params.page),
+      limit: String(params.limit),
+    });
+    if (params.search) query.set('search', params.search);
+    return v1<AdminRiderDirectoryPage>(`/admin/riders?${query.toString()}`);
+  },
+
+  adminStaff() {
+    return v1<{ staff: AdminTeamMember[] }>('/admin/staff');
+  },
+
+  adminCreateAnnouncement(body: { title: string; body: string; targetRole: 'RIDER' }) {
+    return v1<{
+      announcement: { id: string; title: string; body: string; targetRole: string | null };
+      recipientCount: number;
+    }>(
+      '/admin/announcements',
+      { method: 'POST', body: JSON.stringify(body) }
+    );
   },
 
   adminVerifyGarage(branchId: string, status: 'APPROVED' | 'REJECTED' | 'SUSPENDED', note?: string) {

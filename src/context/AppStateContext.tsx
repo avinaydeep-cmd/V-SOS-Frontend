@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   HYDERABAD_AREAS,
   INITIAL_ADMIN_TEAM,
@@ -21,6 +21,8 @@ import {
 } from '../data/seedData';
 import {
   apiClient,
+  AdminOverviewAnalytics,
+  AdminOverviewKpis,
   DemoAccountSummary,
   getMemoryBearerToken,
   mapApiRoleToUi,
@@ -39,6 +41,7 @@ import {
   BookingStatus,
   Complaint,
   LanguageCode,
+  MarketplaceEnquiryRecord,
   MarketplaceVehicle,
   Mechanic,
   OutletService,
@@ -49,6 +52,7 @@ import {
   ServiceBooking,
   ServiceHistoryRecord,
   ServiceOutlet,
+  SparePartOrderRecord,
   SOSRequest,
   SOSStatus,
   SparePartListing,
@@ -103,6 +107,11 @@ interface RiderProfile {
   onboarded: boolean;
 }
 
+type NewMarketplaceListing = Omit<
+  MarketplaceVehicle,
+  'id' | 'status' | 'enquiriesCount' | 'code' | 'createdAt' | 'moderationNote'
+> & { imageFiles?: File[] };
+
 interface PersistedState {
   language: LanguageCode;
   riderProfile: RiderProfile;
@@ -118,9 +127,12 @@ interface PersistedState {
   bookings: ServiceBooking[];
   history: ServiceHistoryRecord[];
   marketplaceVehicles: MarketplaceVehicle[];
+  myMarketplaceListings: MarketplaceVehicle[];
+  marketplaceEnquiries: MarketplaceEnquiryRecord[];
   favoriteListingIds: string[];
   sparesCatalog: SparePartListing[];
   sparesCart: { partId: string; qty: number }[];
+  spareHoldOrders: SparePartOrderRecord[];
   refunds: RefundRecord[];
   complaints: Complaint[];
   invoices: SubscriptionInvoice[];
@@ -129,7 +141,23 @@ interface PersistedState {
   supportTickets: SupportTicket[];
   adminTeam: AdminTeamMember[];
   auditLogs: AuditLog[];
+  adminKpis: AdminOverviewKpis;
+  adminAnalytics: AdminOverviewAnalytics;
 }
+
+const EMPTY_ADMIN_KPIS: AdminOverviewKpis = {
+  ridersCount: 0,
+  garagesCount: 0,
+  showroomsCount: 0,
+  bookingsCount: 0,
+  totalSosCount: 0,
+  activeSosCount: 0,
+  failedSosCount: 0,
+  pendingRefundsCount: 0,
+  openComplaintsCount: 0,
+};
+
+const EMPTY_ADMIN_ANALYTICS: AdminOverviewAnalytics = { sosTrend: [], demandZones: [] };
 
 const EMPTY_PRODUCTION_STATE: PersistedState = {
   language: 'en',
@@ -159,9 +187,12 @@ const EMPTY_PRODUCTION_STATE: PersistedState = {
   bookings: [],
   history: [],
   marketplaceVehicles: [],
+  myMarketplaceListings: [],
+  marketplaceEnquiries: [],
   favoriteListingIds: [],
   sparesCatalog: [],
   sparesCart: [],
+  spareHoldOrders: [],
   refunds: [],
   complaints: [],
   invoices: [],
@@ -170,6 +201,8 @@ const EMPTY_PRODUCTION_STATE: PersistedState = {
   supportTickets: [],
   adminTeam: [],
   auditLogs: [],
+  adminKpis: EMPTY_ADMIN_KPIS,
+  adminAnalytics: EMPTY_ADMIN_ANALYTICS,
 };
 
 const SANDBOX_FALLBACK_STATE: PersistedState = {
@@ -200,9 +233,14 @@ const SANDBOX_FALLBACK_STATE: PersistedState = {
   bookings: INITIAL_BOOKINGS,
   history: INITIAL_HISTORY,
   marketplaceVehicles: INITIAL_MARKETPLACE_VEHICLES,
+  myMarketplaceListings: INITIAL_MARKETPLACE_VEHICLES.filter((listing) =>
+    listing.sellerName.includes('Ananya Reddy')
+  ),
+  marketplaceEnquiries: [],
   favoriteListingIds: ['MKT-102'],
   sparesCatalog: INITIAL_SPARES_CATALOG,
   sparesCart: [],
+  spareHoldOrders: [],
   refunds: INITIAL_REFUNDS,
   complaints: INITIAL_COMPLAINTS,
   invoices: INITIAL_INVOICES,
@@ -211,6 +249,8 @@ const SANDBOX_FALLBACK_STATE: PersistedState = {
   supportTickets: INITIAL_SUPPORT_TICKETS,
   adminTeam: INITIAL_ADMIN_TEAM,
   auditLogs: INITIAL_AUDIT_LOGS,
+  adminKpis: EMPTY_ADMIN_KPIS,
+  adminAnalytics: EMPTY_ADMIN_ANALYTICS,
 };
 
 interface AppStateContextValue extends PersistedState {
@@ -253,6 +293,7 @@ interface AppStateContextValue extends PersistedState {
     password: string;
     adminRole?: string;
   }) => Promise<void>;
+  createAdminAnnouncement: (body: { title: string; body: string; targetRole: 'RIDER' }) => Promise<number>;
   loginWithDemoAccount: (accountId: string) => Promise<void>;
   logout: () => Promise<void>;
   setActiveRole: (role: UserRole) => void;
@@ -329,16 +370,31 @@ interface AppStateContextValue extends PersistedState {
   updateBookingStatus: (bookingId: string, status: BookingStatus, notes?: string) => void;
   assignSupervisorToBooking: (bookingId: string, supervisorId: string) => void;
   assignMechanicToBooking: (bookingId: string, mechanicId: string) => void;
-  respondToBookingSpares: (bookingId: string, responses: RequestedSpare[]) => void;
+  respondToBookingSpares: (
+    bookingId: string,
+    index: number,
+    response: Exclude<RequestedSpare['response'], 'pending'>,
+    expectedDate?: string
+  ) => void;
   requestAdditionalWorkApproval: (bookingId: string, description: string, cost: number) => void;
   respondToAdditionalWork: (bookingId: string, approved: boolean) => void;
   rateBooking: (bookingId: string, rating: number) => void;
   toggleFavoriteListing: (id: string) => void;
-  addMarketplaceVehicle: (v: Omit<MarketplaceVehicle, 'id' | 'status' | 'enquiriesCount'>) => Promise<void>;
-  moderateMarketplaceVehicle: (id: string, status: 'approved' | 'rejected') => void;
+  addMarketplaceVehicle: (v: NewMarketplaceListing) => Promise<void>;
+  moderateMarketplaceVehicle: (
+    id: string,
+    status: 'approved' | 'rejected',
+    note?: string
+  ) => Promise<void>;
+  requestMarketplaceEnquiry: (listingId: string, message: string) => Promise<void>;
+  updateMarketplaceEnquiryStatus: (
+    enquiryId: string,
+    status: 'CONTACTED' | 'CLOSED'
+  ) => Promise<void>;
   addToSparesCart: (partId: string) => void;
   removeFromSparesCart: (partId: string) => void;
   clearSparesCart: () => void;
+  submitSparesCart: () => Promise<string[]>;
   updateRefundStatus: (refundId: string, status: RefundStatus) => void;
   createComplaint: (c: Omit<Complaint, 'id' | 'status' | 'createdAt'>) => void;
   updateComplaintStatus: (id: string, status: Complaint['status'], resolutionNote?: string) => void;
@@ -711,6 +767,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [pushEnabled, setPushEnabled] = useState<boolean>(true);
+  const spareHoldIdempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   useEffect(() => {
     try {
@@ -751,6 +808,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       bookings: (payload.bookings as ServiceBooking[]) || prev.bookings,
       history: (payload.history as ServiceHistoryRecord[]) || prev.history,
       marketplaceVehicles: (payload.marketplaceVehicles as MarketplaceVehicle[]) || prev.marketplaceVehicles,
+      myMarketplaceListings:
+        (payload.myMarketplaceListings as MarketplaceVehicle[]) || prev.myMarketplaceListings,
+      marketplaceEnquiries:
+        (payload.marketplaceEnquiries as MarketplaceEnquiryRecord[]) || prev.marketplaceEnquiries,
       sparesCatalog: (payload.sparesCatalog as SparePartListing[])?.length
         ? (payload.sparesCatalog as SparePartListing[])
         : prev.sparesCatalog,
@@ -797,7 +858,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         apiClient.getSubscriptionPlans(),
       ]);
 
+    const spareOrdersRes = user.role === 'rider' ? await apiClient.getMySpareHoldRequests() : undefined;
+    const [myMarketplaceListingsRes, marketplaceEnquiriesRes] =
+      user.role === 'rider'
+        ? await Promise.all([
+            apiClient.getMyMarketplaceListings(),
+            apiClient.getMyMarketplaceEnquiries(),
+          ])
+        : [undefined, undefined];
+
     let adminOverview: Awaited<ReturnType<typeof apiClient.adminOverview>> | undefined;
+    let mappedAdminTeam: AdminTeamMember[] = [];
     let mappedPartnerBranches: ReturnType<typeof mapPartnerBranch>[] = [];
     if (user.role === 'garage') {
       const partnerBranches = (await apiClient.getGarageMe()).branches;
@@ -806,7 +877,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const partnerBranches = (await apiClient.getShowroomMe()).branches;
       mappedPartnerBranches = partnerBranches.map((branch) => mapPartnerBranch(branch, 'showroom'));
     } else if (user.role === 'admin') {
-      adminOverview = await apiClient.adminOverview();
+      const [overview, staffResponse] = await Promise.all([
+        apiClient.adminOverview(),
+        apiClient.adminStaff(),
+      ]);
+      adminOverview = overview;
+      mappedAdminTeam = staffResponse.staff;
       mappedPartnerBranches = [
         ...adminOverview.garages.map((branch) => mapPartnerBranch(branch, 'garage')),
         ...adminOverview.showrooms.map((branch) => mapPartnerBranch(branch, 'showroom')),
@@ -940,28 +1016,64 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
     });
 
-    const mappedBookings: ServiceBooking[] = (bookingsRes.bookings as Array<Record<string, unknown>>).map((b) => ({
-      id: String(b.id),
-      riderId: String(b.riderId || ''),
-      riderName: String(b.walkInRiderName || user.name),
-      riderPhoneMasked: '+91 *****',
-      vehicleId: String(b.vehicleId || ''),
-      vehicleLabel: String(b.walkInVehicleLabel || b.code || 'Two-Wheeler'),
-      vehicleBrand: 'Bike',
-      outletId: String(b.garageBranchId || b.showroomBranchId || ''),
-      outletName: 'BIKE SOS Partner',
-      outletType: b.showroomBranchId ? 'showroom' : 'garage',
-      serviceType: String(b.serviceType || ''),
-      problemDescription: String(b.problemDescription || ''),
-      date: String(b.scheduledDate || '').slice(0, 10),
-      timeSlot: String(b.timeSlot || ''),
-      sparesRequested: Array.isArray(b.sparesRequested) ? (b.sparesRequested as RequestedSpare[]) : [],
-      status: mapApiBookingStatusToUi(String(b.status)),
-      supervisorId: b.supervisorId ? String(b.supervisorId) : undefined,
-      estimatedCost: Number(b.estimatedCostInr || 0),
-      isWalkIn: Boolean(b.isWalkIn),
-      createdAt: String(b.createdAt || ''),
-    }));
+    const mappedBookings: ServiceBooking[] = (bookingsRes.bookings as Array<Record<string, unknown>>).map((b) => {
+      const serviceJob = recordValue(b.serviceJob);
+      const assignments = Array.isArray(serviceJob.assignments)
+        ? (serviceJob.assignments as Array<Record<string, unknown>>)
+        : [];
+      const assignment = recordValue(assignments[0]);
+      const mechanic = recordValue(assignment.garageMechanic || assignment.showroomMechanic);
+      const approvals = Array.isArray(serviceJob.approvals)
+        ? (serviceJob.approvals as Array<Record<string, unknown>>)
+        : [];
+      const latestApproval = approvals[0];
+      const approval = recordValue(latestApproval);
+      const spares = Array.isArray(b.sparesRequested)
+        ? (b.sparesRequested as Array<Record<string, unknown>>).map((spare) => ({
+            partName: String(spare.partName || ''),
+            response: String(spare.response || 'pending').toLowerCase() as RequestedSpare['response'],
+            expectedDate: typeof spare.expectedDate === 'string' ? spare.expectedDate : undefined,
+            price: typeof spare.price === 'number' ? spare.price : undefined,
+          }))
+        : [];
+
+      return {
+        id: String(b.id),
+        riderId: String(b.riderId || ''),
+        riderName: String(b.walkInRiderName || user.name),
+        riderPhoneMasked: '+91 *****',
+        vehicleId: String(b.vehicleId || ''),
+        vehicleLabel: String(b.walkInVehicleLabel || b.code || 'Two-Wheeler'),
+        vehicleBrand: 'Bike',
+        outletId: String(b.garageBranchId || b.showroomBranchId || ''),
+        outletName: 'BIKE SOS Partner',
+        outletType: b.showroomBranchId ? 'showroom' : 'garage',
+        serviceType: String(b.serviceType || ''),
+        problemDescription: String(b.problemDescription || ''),
+        date: String(b.scheduledDate || '').slice(0, 10),
+        timeSlot: String(b.timeSlot || ''),
+        sparesRequested: spares,
+        status: mapApiBookingStatusToUi(String(b.status)),
+        supervisorId: b.supervisorId ? String(b.supervisorId) : undefined,
+        mechanicId: String(mechanic.id || '') || undefined,
+        mechanicName: String(mechanic.name || '') || undefined,
+        technicianNotes: String(serviceJob.technicianNotes || '') || undefined,
+        additionalWork: latestApproval
+          ? {
+              description: String(approval.description || ''),
+              cost: Number(approval.costInr || 0),
+              approved:
+                approval.status === 'PENDING'
+                  ? null
+                  : approval.status === 'APPROVED',
+            }
+          : undefined,
+        estimatedCost: Number(b.estimatedCostInr || 0),
+        isWalkIn: Boolean(b.isWalkIn),
+        createdAt: String(b.createdAt || ''),
+        rating: typeof b.rating === 'number' ? b.rating : undefined,
+      };
+    });
 
     let riderProfilePatch: Partial<RiderProfile> | undefined;
     let vehiclesPatch: Vehicle[] | undefined;
@@ -1066,9 +1178,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       sosRequests: mappedSos,
       bookings: mappedBookings,
       marketplaceVehicles: adminOverview?.listings || mktRes.listings,
+      myMarketplaceListings: myMarketplaceListingsRes?.listings || [],
+      marketplaceEnquiries: marketplaceEnquiriesRes?.enquiries || [],
       sparesCatalog: sparesRes.spares,
+      spareHoldOrders: spareOrdersRes?.checkouts.flatMap((checkout) => checkout.orders) || [],
       refunds: adminOverview ? adminOverview.refunds.map(mapApiRefund) : [],
+      adminTeam: mappedAdminTeam,
       auditLogs: adminOverview ? adminOverview.auditLogs.map(mapApiAuditLog) : [],
+      adminKpis: adminOverview?.kpis || EMPTY_ADMIN_KPIS,
+      adminAnalytics: adminOverview?.analytics || EMPTY_ADMIN_ANALYTICS,
       notifications: (notifRes.notifications as Array<Record<string, unknown>>).map((n) => ({
         id: String(n.id),
         targetRole: String(n.targetRole || 'rider').toLowerCase() as AppNotification['targetRole'],
@@ -1183,6 +1301,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const offSosCascade = socketClient.on('sos:cascaded', () => void refreshFromServer());
     const offSosFailed = socketClient.on('sos:failed', () => void refreshFromServer());
     const offBooking = socketClient.on('booking:created', () => void refreshFromServer());
+    const offAnnouncement = socketClient.on('announcement:created', () => void refreshFromServer());
 
     let pushCleanup: (() => void) | undefined;
     if (pushEnabled) {
@@ -1202,6 +1321,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       offSosCascade();
       offSosFailed();
       offBooking();
+      offAnnouncement();
       socketClient.disconnect();
       pushCleanup?.();
     };
@@ -1590,8 +1710,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         .updateVehicle(id, {
           odometerKm: patch.odometer,
           isPrimary: patch.isPrimary,
+          reminderDaysInterval: patch.reminderDaysInterval,
+          reminderKmInterval: patch.reminderKmInterval,
         })
-        .catch((err) => reportError(err, 'Failed to update vehicle'));
+        .then(() => refreshFromServer())
+        .catch(async (err) => {
+          reportError(err, 'Failed to update vehicle');
+          await refreshFromServer();
+        });
     }
   };
 
@@ -1727,12 +1853,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const retrySOSDispatch = (sosId: string) => {
     nativeBridge.triggerHaptic('sos');
-    if (demoMode) {
-      apiClient
-        .updateSOSStatusSandbox(sosId, { action: 'retry' })
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Failed to retry SOS'));
+    if (!demoMode) {
+      reportError(
+        new Error('Create a new SOS request and complete its new quote and payment flow.'),
+        'This SOS dispatch cannot be retried'
+      );
+      return;
     }
+    apiClient
+      .updateSOSStatusSandbox(sosId, { action: 'retry' })
+      .then(() => refreshFromServer())
+      .catch((err) => reportError(err, 'Failed to retry SOS'));
   };
 
   const toggleGarageSOS = (garageId: string) => {
@@ -2093,6 +2224,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isWalkIn: Boolean(b.isWalkIn),
       walkInRiderName: b.riderName,
       walkInVehicleLabel: b.vehicleLabel,
+      mechanicId: b.mechanicId,
     });
     await refreshFromServer();
     nativeBridge.triggerHaptic('success');
@@ -2114,21 +2246,37 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const assignMechanicToBooking = (bookingId: string, mechanicId: string) => {
-    if (demoMode) {
-      apiClient
-        .updateBookingSandbox(bookingId, { action: 'assign_mechanic', mechanicId })
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Failed to assign mechanic'));
-    }
+    const req = demoMode
+      ? apiClient.updateBookingSandbox(bookingId, { action: 'assign_mechanic', mechanicId })
+      : apiClient.assignBookingMechanicV1(bookingId, mechanicId);
+    req.then(() => refreshFromServer()).catch((err) => reportError(err, 'Failed to assign mechanic'));
   };
 
-  const respondToBookingSpares = (bookingId: string, responses: RequestedSpare[]) => {
-    if (demoMode) {
-      apiClient
-        .updateBookingSandbox(bookingId, { action: 'respond_spares', sparesRequested: responses })
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Failed to update spares'));
-    }
+  const respondToBookingSpares: AppStateContextValue['respondToBookingSpares'] = (
+    bookingId,
+    index,
+    response,
+    expectedDate
+  ) => {
+    const req = demoMode
+      ? (() => {
+          const booking = state.bookings.find((item) => item.id === bookingId);
+          if (!booking?.sparesRequested[index]) {
+            return Promise.reject(new Error('Spare request no longer exists.'));
+          }
+          const sparesRequested = booking.sparesRequested.map((spare, spareIndex) =>
+            spareIndex === index
+              ? {
+                  ...spare,
+                  response,
+                  expectedDate: response === 'ordered' ? expectedDate : undefined,
+                }
+              : spare
+          );
+          return apiClient.updateBookingSandbox(bookingId, { action: 'respond_spares', sparesRequested });
+        })()
+      : apiClient.respondBookingSpareV1(bookingId, index, response, expectedDate);
+    req.then(() => refreshFromServer()).catch((err) => reportError(err, 'Failed to update spares'));
   };
 
   const requestAdditionalWorkApproval = (bookingId: string, description: string, cost: number) => {
@@ -2146,12 +2294,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const rateBooking = (bookingId: string, rating: number) => {
-    if (demoMode) {
-      apiClient
-        .updateBookingSandbox(bookingId, { action: 'rate', rating })
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Failed to submit booking rating'));
-    }
+    const req = demoMode
+      ? apiClient.updateBookingSandbox(bookingId, { action: 'rate', rating })
+      : apiClient.rateBookingV1(bookingId, rating);
+    req.then(() => refreshFromServer()).catch((err) => reportError(err, 'Failed to submit booking rating'));
   };
 
   const toggleFavoriteListing = (id: string) =>
@@ -2162,44 +2308,133 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         : [...p.favoriteListingIds, id],
     }));
 
-  const addMarketplaceVehicle = async (v: Omit<MarketplaceVehicle, 'id' | 'status' | 'enquiriesCount'>) => {
+  const addMarketplaceVehicle = async (v: NewMarketplaceListing) => {
+    const { imageFiles = [], ...listing } = v;
     if (demoMode) {
       const newItem: MarketplaceVehicle = {
-        ...v,
+        ...listing,
         id: `MKT-${Math.floor(200 + Math.random() * 799)}`,
         status: 'pending_review',
         enquiriesCount: 0,
       };
-      setState((p) => ({ ...p, marketplaceVehicles: [newItem, ...p.marketplaceVehicles] }));
+      setState((p) => ({
+        ...p,
+        marketplaceVehicles: [newItem, ...p.marketplaceVehicles],
+        myMarketplaceListings: [newItem, ...p.myMarketplaceListings],
+      }));
       return;
     }
-    await apiClient.createMarketplaceListing({
-      categoryName: v.category,
-      condition: v.condition === 'New' ? 'NEW' : 'USED',
-      brand: v.brand,
-      model: v.model,
-      year: v.year,
-      kilometres: v.kilometres,
-      owners: v.owners,
-      priceInr: v.price,
-      area: v.area,
-      regNumberMasked: v.regNumberMasked,
-      description: v.description,
-    });
-    await refreshFromServer();
+
+    const uploadedKeys: string[] = [];
+    try {
+      for (const file of imageFiles) {
+        uploadedKeys.push(await apiClient.uploadMarketplaceImage(file));
+      }
+      const { listing: createdListing } = await apiClient.createMarketplaceListing({
+        categoryName: listing.category,
+        condition: listing.condition === 'New' ? 'NEW' : 'USED',
+        brand: listing.brand,
+        model: listing.model,
+        year: listing.year,
+        kilometres: listing.kilometres,
+        owners: listing.owners,
+        priceInr: listing.price,
+        area: listing.area,
+        regNumberMasked: listing.regNumberMasked,
+        description: listing.description,
+        imageKeys: uploadedKeys,
+      });
+      setState((prev) => ({
+        ...prev,
+        myMarketplaceListings: [createdListing, ...prev.myMarketplaceListings],
+      }));
+      void refreshFromServer();
+    } catch (err) {
+      const cleanupErrors: string[] = [];
+      await Promise.all(
+        uploadedKeys.map(async (objectKey) => {
+          try {
+            await apiClient.deleteMarketplaceUpload(objectKey);
+          } catch (cleanupError) {
+            cleanupErrors.push(
+              cleanupError instanceof Error ? cleanupError.message : 'Unknown image cleanup error'
+            );
+          }
+        })
+      );
+      if (cleanupErrors.length > 0) {
+        const message = err instanceof Error ? err.message : 'Listing submission failed.';
+        const combinedError = new Error(`${message} Uploaded image cleanup failed: ${cleanupErrors.join('; ')}`);
+        reportError(combinedError, 'Could not submit marketplace listing');
+        throw combinedError;
+      }
+      reportError(err, 'Could not submit marketplace listing');
+      throw err;
+    }
   };
 
-  const moderateMarketplaceVehicle = (id: string, status: 'approved' | 'rejected') => {
-    if (!demoMode) {
-      apiClient
-        .adminModerateListingV1(id, status.toUpperCase())
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Failed to moderate listing'));
+  const moderateMarketplaceVehicle = async (
+    id: string,
+    status: 'approved' | 'rejected',
+    note?: string
+  ) => {
+    if (demoMode) {
+      setState((prev) => ({
+        ...prev,
+        marketplaceVehicles: prev.marketplaceVehicles.map((listing) =>
+          listing.id === id
+            ? { ...listing, status, moderationNote: note }
+            : listing
+        ),
+      }));
+      return;
+    }
+    try {
+      await apiClient.adminModerateListingV1(id, status.toUpperCase(), note);
+      await refreshFromServer();
+    } catch (err) {
+      reportError(err, 'Failed to moderate listing');
+      throw err;
+    }
+  };
+
+  const requestMarketplaceEnquiry = async (listingId: string, message: string) => {
+    if (demoMode) return;
+    try {
+      await apiClient.createMarketplaceEnquiry(listingId, message);
+      void refreshFromServer();
+    } catch (err) {
+      reportError(err, 'Could not submit marketplace enquiry');
+      throw err;
+    }
+  };
+
+  const updateMarketplaceEnquiryStatus = async (
+    enquiryId: string,
+    status: 'CONTACTED' | 'CLOSED'
+  ) => {
+    if (demoMode) return;
+    try {
+      await apiClient.updateMarketplaceEnquiry(enquiryId, status);
+      setState((prev) => ({
+        ...prev,
+        marketplaceEnquiries: prev.marketplaceEnquiries.map((enquiry) =>
+          enquiry.id === enquiryId ? { ...enquiry, status } : enquiry
+        ),
+      }));
+      void refreshFromServer();
+    } catch (err) {
+      reportError(err, 'Could not update marketplace enquiry');
+      throw err;
     }
   };
 
   const addToSparesCart = (partId: string) =>
     setState((p) => {
+      const part = p.sparesCatalog.find((spare) => spare.id === partId);
+      if (!part || (part.stockQuantity !== undefined && (p.sparesCart.find((item) => item.partId === partId)?.qty || 0) >= part.stockQuantity)) {
+        return p;
+      }
       const existing = p.sparesCart.find((c) => c.partId === partId);
       return {
         ...p,
@@ -2213,6 +2448,39 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((p) => ({ ...p, sparesCart: p.sparesCart.filter((c) => c.partId !== partId) }));
 
   const clearSparesCart = () => setState((p) => ({ ...p, sparesCart: [] }));
+
+  const submitSparesCart = async (): Promise<string[]> => {
+    if (state.sparesCart.length === 0) throw new Error('Add at least one in-stock spare before submitting.');
+    if (demoMode) {
+      const demoCodes = [`DEMO-SP-${Date.now().toString().slice(-6)}`];
+      setState((prev) => ({ ...prev, sparesCart: [] }));
+      return demoCodes;
+    }
+
+    try {
+      const fingerprint = `${authUser?.id || 'anonymous'}|${state.sparesCart
+        .map(({ partId, qty }) => `${partId}:${qty}`)
+        .sort()
+        .join('|')}`;
+      if (spareHoldIdempotencyRef.current?.fingerprint !== fingerprint) {
+        spareHoldIdempotencyRef.current = {
+          fingerprint,
+          key: `spares-${crypto.randomUUID()}`,
+        };
+      }
+      const response = await apiClient.createSpareHoldRequest({
+        idempotencyKey: spareHoldIdempotencyRef.current.key,
+        items: state.sparesCart.map(({ partId, qty }) => ({ sparePartId: partId, quantity: qty })),
+      });
+      spareHoldIdempotencyRef.current = null;
+      setState((prev) => ({ ...prev, sparesCart: [] }));
+      void refreshFromServer();
+      return response.checkout.orders.map((order) => order.code);
+    } catch (err) {
+      reportError(err, 'Could not reserve the selected spare parts');
+      throw err;
+    }
+  };
 
   const updateRefundStatus = (refundId: string, status: RefundStatus) => {
     nativeBridge.triggerHaptic('success');
@@ -2382,6 +2650,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       notifications: [{ ...n, id: `NTF-${Date.now()}`, read: false, timestamp: 'Just now' }, ...p.notifications],
     }));
 
+  const createAdminAnnouncement = async (body: { title: string; body: string; targetRole: 'RIDER' }) => {
+    if (demoMode) throw new Error('Announcements are unavailable in demo mode.');
+    const result = await apiClient.adminCreateAnnouncement(body);
+    return result.recipientCount;
+  };
+
   const addSupportMessage = async (ticketId: string, sender: 'rider' | 'support', text: string) => {
     if (demoMode) {
       setState((p) => ({
@@ -2448,6 +2722,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         registerPartner,
         provisionSupervisorAccount,
         provisionAdminStaff,
+        createAdminAnnouncement,
         loginWithDemoAccount,
         logout,
         activeRiderSOS,
@@ -2496,9 +2771,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleFavoriteListing,
         addMarketplaceVehicle,
         moderateMarketplaceVehicle,
+        requestMarketplaceEnquiry,
+        updateMarketplaceEnquiryStatus,
         addToSparesCart,
         removeFromSparesCart,
         clearSparesCart,
+        submitSparesCart,
         updateRefundStatus,
         createComplaint,
         updateComplaintStatus,

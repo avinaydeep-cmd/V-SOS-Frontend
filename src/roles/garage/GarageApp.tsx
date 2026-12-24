@@ -8,6 +8,7 @@ import {
   LogOut,
   Plus,
   Power,
+  ShoppingBag,
   User,
   UserCheck,
   UserPlus,
@@ -23,9 +24,10 @@ import { HyderabadMap } from '../../components/maps/HyderabadMap';
 import { BranchCapacitySettings } from '../../components/partner/BranchCapacitySettings';
 import { BranchScheduleSettings } from '../../components/partner/BranchScheduleSettings';
 import { BranchServiceCatalogSettings } from '../../components/partner/BranchServiceCatalogSettings';
+import { BranchSpareInventorySettings } from '../../components/partner/BranchSpareInventorySettings';
 
 type GarageTab = 'dashboard' | 'sos' | 'bookings' | 'customers' | 'profile';
-type GarageProfileSub = 'mechanics' | 'services' | 'subscription' | 'register' | 'settings';
+type GarageProfileSub = 'mechanics' | 'services' | 'spares' | 'subscription' | 'register' | 'settings';
 const DEMO_PLAN_IDS: Record<string, string> = {
   GARAGE_LAUNCH_49_MO: 'garage_launch_49',
   GARAGE_STD_499_MO: 'garage_monthly_499',
@@ -77,6 +79,7 @@ export const GarageApp: React.FC = () => {
   const [subscriptionSavingCode, setSubscriptionSavingCode] = useState<string | null>(null);
   const [pauseSaving, setPauseSaving] = useState(false);
   const [pauseError, setPauseError] = useState<string | null>(null);
+  const [spareEtaDrafts, setSpareEtaDrafts] = useState<Record<string, string>>({});
 
   const [regName, setRegName] = useState('');
   const [regOwner, setRegOwner] = useState('');
@@ -126,20 +129,12 @@ export const GarageApp: React.FC = () => {
 
   const handleSpareReply = (
     bookingId: string,
-    spares: RequestedSpare[],
     idx: number,
     response: RequestedSpare['response']
   ) => {
-    const next = spares.map((s, i) =>
-      i === idx
-        ? {
-            ...s,
-            response,
-            expectedDate: response === 'ordered' ? '2026-11-24' : undefined,
-          }
-        : s
-    );
-    respondToBookingSpares(bookingId, next);
+    if (response !== 'pending') {
+      respondToBookingSpares(bookingId, idx, response, response === 'ordered' ? spareEtaDrafts[`${bookingId}:${idx}`] : undefined);
+    }
   };
 
   const handleRegisterGarage = (e: React.FormEvent) => {
@@ -485,21 +480,38 @@ export const GarageApp: React.FC = () => {
                       {bk.sparesRequested.map((sp, i) => (
                         <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="text-[var(--text-primary)] font-medium">{sp.partName}</span>
-                          <div className="flex gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             {(['in_stock', 'ordered', 'not_available'] as const).map((resp) => (
                               <button
                                 key={resp}
                                 type="button"
-                                onClick={() => handleSpareReply(bk.id, bk.sparesRequested, i, resp)}
+                                onClick={() => handleSpareReply(bk.id, i, resp)}
+                                disabled={['waiting_for_approval', 'quality_check', 'ready', 'completed', 'declined', 'cancelled'].includes(bk.status)}
                                 className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold min-h-[34px] ${
                                   sp.response === resp
                                     ? 'bg-[var(--success)] text-white'
-                                    : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
+                                    : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] disabled:opacity-45'
                                 }`}
                               >
-                                {resp === 'in_stock' ? 'In Stock' : resp === 'ordered' ? 'Order (2d)' : 'N/A'}
+                                {resp === 'in_stock' ? 'In Stock' : resp === 'ordered' ? 'Order' : 'N/A'}
                               </button>
                             ))}
+                            <label className="flex items-center gap-1 text-[var(--text-secondary)]">
+                              ETA
+                              <input
+                                type="date"
+                                min={new Date().toISOString().slice(0, 10)}
+                                value={spareEtaDrafts[`${bk.id}:${i}`] ?? sp.expectedDate ?? ''}
+                                onChange={(event) =>
+                                  setSpareEtaDrafts((drafts) => ({
+                                    ...drafts,
+                                    [`${bk.id}:${i}`]: event.target.value,
+                                  }))
+                                }
+                                disabled={['waiting_for_approval', 'quality_check', 'ready', 'completed', 'declined', 'cancelled'].includes(bk.status)}
+                                className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-[var(--text-primary)] disabled:opacity-45"
+                              />
+                            </label>
                           </div>
                         </div>
                       ))}
@@ -528,19 +540,46 @@ export const GarageApp: React.FC = () => {
                     {bk.status === 'confirmed' && (
                       <button
                         type="button"
+                        onClick={() => updateBookingStatus(bk.id, 'inspection')}
+                        className="rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-white min-h-[42px]"
+                      >
+                        Start Inspection
+                      </button>
+                    )}
+                    {bk.status === 'inspection' && (
+                      <button
+                        type="button"
                         onClick={() => updateBookingStatus(bk.id, 'in_progress')}
                         className="rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-white min-h-[42px]"
                       >
-                        Start Work
+                        Start Repair
                       </button>
                     )}
                     {bk.status === 'in_progress' && (
                       <button
                         type="button"
+                        onClick={() => updateBookingStatus(bk.id, 'quality_check')}
+                        className="rounded-xl bg-[var(--success)] px-4 py-2 text-xs font-bold text-white min-h-[42px]"
+                      >
+                        Submit for Quality Check
+                      </button>
+                    )}
+                    {bk.status === 'quality_check' && (
+                      <button
+                        type="button"
+                        onClick={() => updateBookingStatus(bk.id, 'ready')}
+                        className="rounded-xl bg-[var(--success)] px-4 py-2 text-xs font-bold text-white min-h-[42px]"
+                      >
+                        Pass Quality Check
+                      </button>
+                    )}
+                    {bk.status === 'ready' && (
+                      <button
+                        type="button"
                         onClick={() => updateBookingStatus(bk.id, 'completed')}
                         className="rounded-xl bg-[var(--success)] px-4 py-2 text-xs font-bold text-white min-h-[42px]"
                       >
-                        Mark Completed
+                        Complete Handover
                       </button>
                     )}
                   </div>
@@ -591,6 +630,7 @@ export const GarageApp: React.FC = () => {
               {[
                 { id: 'mechanics', label: `Mechanics (${garageMechs.length})`, icon: Users },
                 { id: 'services', label: 'Services', icon: Wrench },
+                { id: 'spares', label: 'Spare Stock', icon: ShoppingBag },
                 { id: 'subscription', label: 'Subscription', icon: CreditCard },
                 { id: 'register', label: 'Register New', icon: UserPlus },
                 { id: 'settings', label: 'Settings', icon: Wrench },
@@ -619,6 +659,16 @@ export const GarageApp: React.FC = () => {
                     updateOutletService(garage.id, serviceId, patch)
                   }
                 />
+              </div>
+            )}
+
+            {profileSub === 'spares' && (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+                {demoMode ? (
+                  <p className="text-xs text-[var(--text-secondary)]">Live inventory management is available after signing in to a partner account.</p>
+                ) : (
+                  <BranchSpareInventorySettings branchId={garage.id} branchType="GARAGE" />
+                )}
               </div>
             )}
 

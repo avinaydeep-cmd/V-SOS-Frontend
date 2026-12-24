@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -28,6 +28,8 @@ import { RefundStatus } from '../../types/bikesos';
 import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { HyderabadMap } from '../../components/maps/HyderabadMap';
+import { SmartImage } from '../../components/common/SmartImage';
+import { AdminRiderDirectoryPage, apiClient } from '../../services/apiClient';
 import { AdminAIIntelligence, AdminOverviewCharts } from './AdminAIAndCharts';
 
 type AdminPrimaryTab = 'dashboard' | 'sos_ops' | 'partners' | 'bookings' | 'more';
@@ -66,9 +68,10 @@ export const AdminApp: React.FC = () => {
     provisionAdminStaff,
     auditLogs,
     sparesCatalog,
-    riderProfile,
-    vehicles,
-    addNotification,
+    adminKpis,
+    adminAnalytics,
+    createAdminAnnouncement,
+    demoMode,
     logout,
   } = useAppState();
 
@@ -76,18 +79,64 @@ export const AdminApp: React.FC = () => {
   const [partnerSub, setPartnerSub] = useState<'garages' | 'showrooms'>('garages');
   const [moreView, setMoreView] = useState<AdminSubView>('menu');
   const [auditSearch, setAuditSearch] = useState('');
+  const [promoTitle, setPromoTitle] = useState('');
   const [promoMsg, setPromoMsg] = useState('');
-  const [promoSent, setPromoSent] = useState(false);
+  const [promoSent, setPromoSent] = useState<number | null>(null);
+  const [promoSending, setPromoSending] = useState(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [riderSearch, setRiderSearch] = useState('');
+  const [riderPage, setRiderPage] = useState(1);
+  const [riderDirectory, setRiderDirectory] = useState<AdminRiderDirectoryPage | null>(null);
+  const [riderDirectoryLoading, setRiderDirectoryLoading] = useState(false);
+  const [riderDirectoryError, setRiderDirectoryError] = useState<string | null>(null);
+  const [riderDirectoryRetry, setRiderDirectoryRetry] = useState(0);
   const [newAdminName, setNewAdminName] = useState('');
   const [newAdminPhone, setNewAdminPhone] = useState('+91 ');
   const [newAdminPassword, setNewAdminPassword] = useState('');
-  const [newAdminRole, setNewAdminRole] = useState('Operations Admin');
   const [adminStaffSaving, setAdminStaffSaving] = useState(false);
   const [adminStaffMsg, setAdminStaffMsg] = useState<string | null>(null);
   const [adminStaffError, setAdminStaffError] = useState<string | null>(null);
   const [callOnlySavingId, setCallOnlySavingId] = useState<string | null>(null);
   const [callOnlyError, setCallOnlyError] = useState<string | null>(null);
   const [callOnlyErrorId, setCallOnlyErrorId] = useState<string | null>(null);
+  const [marketplaceModerationNotes, setMarketplaceModerationNotes] = useState<Record<string, string>>({});
+  const [marketplaceModerationSavingId, setMarketplaceModerationSavingId] = useState<string | null>(null);
+  const [marketplaceModerationError, setMarketplaceModerationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (moreView !== 'riders') return;
+    if (demoMode) {
+      setRiderDirectory(null);
+      setRiderDirectoryError('Rider directory data is unavailable in demo mode.');
+      setRiderDirectoryLoading(false);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setRiderDirectoryLoading(true);
+      setRiderDirectoryError(null);
+      setRiderDirectory(null);
+      apiClient
+        .adminRiders({ page: riderPage, limit: 20, search: riderSearch.trim() || undefined })
+        .then((response) => {
+          if (active) setRiderDirectory(response);
+        })
+        .catch((error: unknown) => {
+          if (active) {
+            setRiderDirectoryError(
+              error instanceof Error ? error.message : 'Unable to load the rider directory.'
+            );
+          }
+        })
+        .finally(() => {
+          if (active) setRiderDirectoryLoading(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [demoMode, moreView, riderPage, riderSearch, riderDirectoryRetry]);
 
   const garages = outlets.filter((o) => o.type === 'garage');
   const activeSOSGarages = garages.filter((g) => g.sosEnabled && g.verificationStatus === 'approved');
@@ -96,7 +145,20 @@ export const AdminApp: React.FC = () => {
   const subscribedShowrooms = showrooms.filter((s) => s.subscriptionStatus === 'active');
   const callOnlyShowrooms = showrooms.filter((s) => s.isCallOnly);
   const failedSOS = sosRequests.filter((s) => ['failed_no_garage', 'unable_to_service'].includes(s.status));
-  const acceptedSOS = sosRequests.filter((s) => !['failed_no_garage', 'cancelled'].includes(s.status));
+  const activeSOSStatuses = new Set([
+    'searching',
+    'offered',
+    'accepted',
+    'en_route',
+    'arrived',
+    'inspecting',
+    'repair_possible',
+    'towing_required',
+  ]);
+  const activeSOSCount = demoMode
+    ? sosRequests.filter((request) => activeSOSStatuses.has(request.status)).length
+    : adminKpis.activeSosCount;
+  const failedSOSCount = demoMode ? failedSOS.length : adminKpis.failedSosCount;
 
   const pendingRefundsCount = refunds.filter((r) => r.status !== 'refunded').length;
   const openComplaintsCount = complaints.filter((c) => c.status !== 'resolved').length;
@@ -118,6 +180,20 @@ export const AdminApp: React.FC = () => {
         .reduce((seatSum, supervisor) => seatSum + monthlyEquivalent(supervisor.subscriptionPlanCode), 0),
     0
   );
+
+  const moderateListing = async (listingId: string, status: 'approved' | 'rejected') => {
+    setMarketplaceModerationSavingId(listingId);
+    setMarketplaceModerationError(null);
+    try {
+      await moderateMarketplaceVehicle(listingId, status, marketplaceModerationNotes[listingId]?.trim());
+    } catch (error) {
+      setMarketplaceModerationError(
+        error instanceof Error ? error.message : 'Unable to update marketplace listing.'
+      );
+    } finally {
+      setMarketplaceModerationSavingId(null);
+    }
+  };
   const monthlySubRevenue =
     subscribedShowrooms.reduce((sum, showroom) => sum + monthlyEquivalent(showroom.subscriptionPlanCode), 0) +
     garages.reduce(
@@ -130,7 +206,7 @@ export const AdminApp: React.FC = () => {
 
   const navItems: MobileNavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'sos_ops', label: 'SOS', icon: MapPin, badge: failedSOS.length || undefined },
+    { id: 'sos_ops', label: 'SOS', icon: MapPin, badge: failedSOSCount || undefined },
     { id: 'partners', label: 'Partners', icon: Wrench, badge: pendingGarages.length || undefined },
     { id: 'bookings', label: 'Bookings', icon: Calendar },
     { id: 'more', label: 'More', icon: MoreHorizontal, badge: pendingRefundsCount + openComplaintsCount || undefined },
@@ -300,24 +376,106 @@ export const AdminApp: React.FC = () => {
       return (
         <div className="space-y-4">
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
-            Hyderabad Riders Directory
+            Rider Directory
           </h2>
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2 text-xs">
-            <div className="flex justify-between items-center">
-              <div>
-                <div className="font-bold text-sm text-[var(--text-primary)]">{riderProfile.name}</div>
-                <div className="text-[var(--text-secondary)]">
-                  {riderProfile.phone} · {riderProfile.area}, Hyderabad
-                </div>
-              </div>
-              <span className="font-mono-num font-bold text-[var(--success)]">
-                {vehicles.length} Vehicles
+          <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+            <input
+              type="search"
+              value={riderSearch}
+              maxLength={100}
+              onChange={(event) => {
+                setRiderSearch(event.target.value);
+                setRiderPage(1);
+              }}
+              placeholder="Search rider name or phone"
+              aria-label="Search rider name or phone"
+              className="h-11 w-full sm:max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 text-xs text-[var(--text-primary)]"
+            />
+            {riderDirectory && (
+              <span className="text-xs text-[var(--text-secondary)]">
+                {riderDirectory.total.toLocaleString('en-IN')} riders
               </span>
-            </div>
-            <div className="pt-2 border-t border-[var(--border)] text-[var(--text-secondary)]">
-              Registered Fleet: {vehicles.map((v) => `${v.brand} ${v.model} (${v.regNumber})`).join(' · ')}
-            </div>
+            )}
           </div>
+          {riderDirectoryError && !demoMode && (
+            <div role="alert" className="rounded-xl border border-[var(--danger)]/35 bg-[var(--danger)]/10 p-3 text-xs text-[var(--danger)]">
+              <div>{riderDirectoryError}</div>
+              <button
+                type="button"
+                onClick={() => setRiderDirectoryRetry((retry) => retry + 1)}
+                className="mt-2 font-bold underline"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {riderDirectoryError && demoMode && (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-xs text-[var(--text-secondary)]">
+              {riderDirectoryError}
+            </div>
+          )}
+          {riderDirectoryLoading && (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-xs text-[var(--text-secondary)]">
+              Loading riders...
+            </div>
+          )}
+          {!riderDirectoryLoading && riderDirectory && riderDirectory.riders.length === 0 && (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-xs text-[var(--text-secondary)]">
+              No riders match this search.
+            </div>
+          )}
+          {riderDirectory?.riders.map((rider) => (
+            <div
+              key={rider.id}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2 text-xs"
+            >
+              <div className="flex flex-wrap justify-between gap-2 items-start">
+                <div>
+                  <div className="font-bold text-sm text-[var(--text-primary)]">{rider.name}</div>
+                  <div className="text-[var(--text-secondary)]">
+                    {rider.phone}{rider.area ? ` · ${rider.area}` : ''}
+                  </div>
+                </div>
+                <span className="font-mono-num font-bold text-[var(--success)]">
+                  {rider.vehicleCount} {rider.vehicleCount === 1 ? 'vehicle' : 'vehicles'}
+                </span>
+              </div>
+              <div className="pt-2 border-t border-[var(--border)] text-[var(--text-secondary)]">
+                {rider.vehicles.length > 0
+                  ? `Vehicles: ${rider.vehicles
+                      .map((vehicle) => `${vehicle.brand} ${vehicle.model} (${vehicle.regNumber})`)
+                      .join(' · ')}${
+                      rider.vehicleCount > rider.vehicles.length
+                        ? ` · +${rider.vehicleCount - rider.vehicles.length} more`
+                        : ''
+                    }`
+                  : 'No registered vehicles'}
+              </div>
+            </div>
+          ))}
+          {riderDirectory && riderDirectory.totalPages > 1 && (
+            <div className="flex items-center justify-between text-xs">
+              <button
+                type="button"
+                disabled={riderPage <= 1 || riderDirectoryLoading}
+                onClick={() => setRiderPage((page) => page - 1)}
+                className="rounded-xl border border-[var(--border)] px-3 py-2 font-semibold text-[var(--text-primary)] disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="text-[var(--text-secondary)]">
+                Page {riderDirectory.page} of {riderDirectory.totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={riderPage >= riderDirectory.totalPages || riderDirectoryLoading}
+                onClick={() => setRiderPage((page) => page + 1)}
+                className="rounded-xl border border-[var(--border)] px-3 py-2 font-semibold text-[var(--text-primary)] disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       );
     }
@@ -497,43 +655,67 @@ export const AdminApp: React.FC = () => {
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
             Marketplace Listings &amp; Spares
           </h2>
+          {marketplaceModerationError && (
+            <p role="alert" className="rounded-xl bg-[var(--danger)]/10 p-3 text-xs text-[var(--danger)]">
+              {marketplaceModerationError}
+            </p>
+          )}
           {marketplaceVehicles.map((m) => (
             <div
               key={m.id}
-              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs"
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm flex flex-wrap items-start justify-between gap-3 text-xs"
             >
-              <div>
+              <div className="flex min-w-[220px] flex-1 items-start gap-3">
+                {m.imageUrl && (
+                  <SmartImage src={m.imageUrl} alt={`${m.brand} ${m.model}`} className="h-20 w-24 shrink-0 rounded-lg object-cover" />
+                )}
+                <div>
                 <div className="font-bold text-[var(--text-primary)] text-sm">
                   {m.brand} {m.model} ({m.year}) — ₹{m.price.toLocaleString('en-IN')}
                 </div>
                 <div className="text-[var(--text-secondary)]">
-                  {m.sellerName} ({m.sellerType}) · {m.area} ·{' '}
+                  {m.code ? `${m.code} · ` : ''}{m.sellerName} ({m.sellerType}) · {m.area} ·{' '}
                   <strong
                     className={m.status === 'approved' ? 'text-[var(--success)]' : 'text-[var(--warning)]'}
                   >
                     {m.status.toUpperCase()}
                   </strong>
                 </div>
+                <p className="mt-1 text-[var(--text-secondary)]">{m.description}</p>
+                </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:min-w-[220px]">
                 {m.status !== 'approved' && (
                   <button
                     type="button"
-                    onClick={() => moderateMarketplaceVehicle(m.id, 'approved')}
-                    className="rounded-xl bg-[var(--success)] px-3.5 py-2 font-bold text-white min-h-[38px]"
+                    disabled={marketplaceModerationSavingId === m.id}
+                    onClick={() => void moderateListing(m.id, 'approved')}
+                    className="rounded-xl bg-[var(--success)] px-3.5 py-2 font-bold text-white min-h-[38px] disabled:opacity-50"
                   >
-                    Approve
+                    {marketplaceModerationSavingId === m.id ? 'Saving…' : 'Approve'}
                   </button>
                 )}
                 {m.status !== 'rejected' && (
                   <button
                     type="button"
-                    onClick={() => moderateMarketplaceVehicle(m.id, 'rejected')}
-                    className="rounded-xl border border-[var(--danger)]/45 px-3 py-2 font-semibold text-[var(--danger)] min-h-[38px]"
+                    disabled={marketplaceModerationSavingId === m.id}
+                    onClick={() => void moderateListing(m.id, 'rejected')}
+                    className="rounded-xl border border-[var(--danger)]/45 px-3 py-2 font-semibold text-[var(--danger)] min-h-[38px] disabled:opacity-50"
                   >
                     Reject
                   </button>
                 )}
+                <textarea
+                  rows={2}
+                  maxLength={400}
+                  value={marketplaceModerationNotes[m.id] ?? m.moderationNote ?? ''}
+                  onChange={(event) =>
+                    setMarketplaceModerationNotes((current) => ({ ...current, [m.id]: event.target.value }))
+                  }
+                  placeholder="Optional note for the seller"
+                  aria-label={`Moderation note for ${m.brand} ${m.model}`}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] p-2 text-[var(--text-primary)]"
+                />
               </div>
             </div>
           ))}
@@ -560,7 +742,7 @@ export const AdminApp: React.FC = () => {
     if (moreView === 'reports') {
       return (
         <div className="space-y-4">
-          <AdminOverviewCharts />
+          <AdminOverviewCharts analytics={adminAnalytics} />
           <AdminAIIntelligence />
         </div>
       );
@@ -571,8 +753,16 @@ export const AdminApp: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
             <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--text-primary)]">
-              <ShieldCheck className="w-4 h-4 text-[var(--success)]" /> Admin Team &amp; RBAC
+              <ShieldCheck className="w-4 h-4 text-[var(--success)]" /> Admin Accounts
             </div>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Accounts assigned the persisted ADMIN role.
+            </p>
+            {adminTeam.length === 0 && (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-xs text-[var(--text-secondary)]">
+                No Admin accounts were returned by the server.
+              </div>
+            )}
             {adminTeam.map((tm) => (
               <div
                 key={tm.id}
@@ -582,10 +772,12 @@ export const AdminApp: React.FC = () => {
                   <span>
                     {tm.name} ({tm.adminRole})
                   </span>
-                  <span className="text-[var(--success)]">ACTIVE</span>
+                  <span className={tm.active ? 'text-[var(--success)]' : 'text-[var(--danger)]'}>
+                    {tm.active ? 'ACTIVE' : 'INACTIVE'}
+                  </span>
                 </div>
                 <div className="text-[var(--text-secondary)] mt-1">
-                  {tm.email} · {tm.permissions.join(', ')}
+                  {tm.phone}{tm.email ? ` · ${tm.email}` : ''}
                 </div>
               </div>
             ))}
@@ -607,7 +799,6 @@ export const AdminApp: React.FC = () => {
                     countryCode: '+91',
                     phone: phoneTrimmed,
                     password: newAdminPassword,
-                    adminRole: newAdminRole,
                   });
                   setAdminStaffMsg(
                     `Admin account provisioned. Sign in from the login screen with ${phoneTrimmed} and their password.`
@@ -652,18 +843,6 @@ export const AdminApp: React.FC = () => {
                   placeholder="Initial Password (min 6 chars)"
                   className="h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
                 />
-                <select
-                  value={newAdminRole}
-                  onChange={(e) => setNewAdminRole(e.target.value)}
-                  className="h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
-                >
-                  <option value="Super Admin">Super Admin</option>
-                  <option value="Operations Admin">Operations Admin</option>
-                  <option value="Customer Support">Customer Support</option>
-                  <option value="Finance Admin">Finance Admin</option>
-                  <option value="Garage Onboarding Admin">Garage Onboarding Admin</option>
-                  <option value="Showroom Admin">Showroom Admin</option>
-                </select>
               </div>
               <button
                 type="submit"
@@ -689,36 +868,76 @@ export const AdminApp: React.FC = () => {
 
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3 text-xs">
             <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--text-primary)]">
-              <Megaphone className="w-4 h-4 text-[var(--primary)]" /> Hyderabad Campaign Broadcast
+              <Megaphone className="w-4 h-4 text-[var(--primary)]" /> Rider Announcement
             </div>
+            <input
+              type="text"
+              value={promoTitle}
+              onChange={(e) => {
+                setPromoTitle(e.target.value);
+                setPromoSent(null);
+                setPromoError(null);
+              }}
+              maxLength={120}
+              placeholder="Announcement title"
+              className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+            />
             <textarea
               rows={3}
               value={promoMsg}
-              onChange={(e) => setPromoMsg(e.target.value)}
-              placeholder="Send monsoon tyre & brake safety reminder to riders..."
+              onChange={(e) => {
+                setPromoMsg(e.target.value);
+                setPromoSent(null);
+                setPromoError(null);
+              }}
+              maxLength={800}
+              placeholder="Write the announcement to send to riders..."
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-[var(--text-primary)]"
             />
             <button
               type="button"
-              onClick={() => {
-                addNotification({
-                  targetRole: 'rider',
-                  title: 'Hyderabad Rider Alert',
-                  message:
-                    promoMsg ||
-                    'Monsoon Check: Inspect brake pads & tyre tread at your nearest BIKE SOS outlet.',
-                  type: 'reminder',
-                });
-                setPromoMsg('');
-                setPromoSent(true);
+              disabled={demoMode || promoSending || promoTitle.trim().length < 3 || promoMsg.trim().length < 5}
+              onClick={async () => {
+                setPromoSending(true);
+                setPromoSent(null);
+                setPromoError(null);
+                try {
+                  const recipientCount = await createAdminAnnouncement({
+                    title: promoTitle.trim(),
+                    body: promoMsg.trim(),
+                    targetRole: 'RIDER',
+                  });
+                  setPromoTitle('');
+                  setPromoMsg('');
+                  setPromoSent(recipientCount);
+                } catch (error) {
+                  setPromoError(
+                    error instanceof Error ? error.message : 'Unable to create the announcement.'
+                  );
+                } finally {
+                  setPromoSending(false);
+                }
               }}
-              className="h-11 rounded-xl bg-[var(--primary)] px-4 font-bold text-white"
+              className="h-11 rounded-xl bg-[var(--primary)] px-4 font-bold text-white disabled:opacity-50"
             >
-              Broadcast In-App Notification
+              {promoSending ? 'Sending...' : 'Broadcast In-App Notification'}
             </button>
-            {promoSent && (
+            {demoMode && (
+              <div className="text-[var(--text-secondary)]">
+                Broadcasts are disabled in demo mode.
+              </div>
+            )}
+            {promoError && (
+              <div role="alert" className="text-[var(--danger)]">
+                {promoError}
+              </div>
+            )}
+            {promoSent !== null && (
               <div className="text-[var(--success)] font-medium flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" /> Broadcast pushed to Rider Notification Centre!
+                <CheckCircle2 className="w-4 h-4" />
+                {promoSent > 0
+                  ? `Announcement saved and delivered to ${promoSent} rider notification centre${promoSent === 1 ? '' : 's'}.`
+                  : 'Announcement saved, but no active rider accounts were found.'}
               </div>
             )}
           </div>
@@ -815,11 +1034,14 @@ export const AdminApp: React.FC = () => {
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               {[
-                { label: 'Active Riders', val: '1,420' },
+                {
+                  label: 'Registered Riders',
+                  val: demoMode ? '—' : adminKpis.ridersCount.toLocaleString('en-IN'),
+                },
                 { label: 'SOS Garages', val: `${activeSOSGarages.length}/${garages.length}` },
-                { label: 'Showrooms', val: subscribedShowrooms.length },
-                { label: 'SOS Requests', val: sosRequests.length },
-                { label: 'Failed / Refund', val: failedSOS.length },
+                { label: 'Showrooms', val: adminKpis.showroomsCount },
+                { label: 'SOS Requests', val: demoMode ? sosRequests.length : adminKpis.totalSosCount },
+                { label: 'Failed SOS', val: failedSOSCount },
                 { label: 'Monthly MRR', val: `₹${monthlySubRevenue.toLocaleString('en-IN')}` },
               ].map((k) => (
                 <div
@@ -834,7 +1056,7 @@ export const AdminApp: React.FC = () => {
               ))}
             </div>
 
-            <AdminOverviewCharts />
+            <AdminOverviewCharts analytics={adminAnalytics} />
             <AdminAIIntelligence />
           </div>
         )}
@@ -847,7 +1069,7 @@ export const AdminApp: React.FC = () => {
                 Hyderabad SOS Operations
               </h2>
               <span className="text-xs text-[var(--text-secondary)] font-mono-num">
-                {acceptedSOS.length} Active · {failedSOS.length} Failed
+                {activeSOSCount} Active · {failedSOSCount} Failed
               </span>
             </div>
 

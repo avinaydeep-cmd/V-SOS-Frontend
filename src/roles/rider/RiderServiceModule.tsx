@@ -506,9 +506,15 @@ export const RiderServiceModule: React.FC = () => {
                           }`}
                         >
                           {sp.response === 'in_stock'
-                            ? `In Stock (₹${sp.price || 0})`
+                            ? sp.price === undefined
+                              ? 'In Stock · Price pending'
+                              : `In Stock (₹${sp.price})`
                             : sp.response === 'ordered'
-                            ? `Ordered · ${sp.expectedDate || '2 days'}`
+                            ? `Ordered · ${
+                                sp.expectedDate
+                                  ? new Date(`${sp.expectedDate}T00:00:00`).toLocaleDateString()
+                                  : 'ETA pending'
+                              }`
                             : sp.response === 'not_available'
                             ? 'Not Available'
                             : 'Awaiting Reply'}
@@ -549,15 +555,25 @@ export const RiderServiceModule: React.FC = () => {
                     <strong className="text-[var(--text-primary)]">₹{bk.estimatedCost}</strong> (₹0 fee)
                   </span>
                   <div className="flex items-center gap-2">
-                    {bk.status === 'completed' && !bk.rating && (
-                      <button
-                        type="button"
-                        onClick={() => rateBooking(bk.id, 5)}
-                        className="rounded-xl bg-[var(--success)]/12 border border-[var(--success)]/35 px-3 py-1.5 text-xs font-semibold text-[var(--success)]"
-                      >
-                        Rate 5★
-                      </button>
-                    )}
+                    {bk.status === 'completed' &&
+                      (bk.rating ? (
+                        <span className="text-[var(--success)] font-semibold">Your rating: {bk.rating}★</span>
+                      ) : (
+                        <div className="flex items-center gap-1" aria-label="Rate completed service">
+                          {[1, 2, 3, 4, 5].map((score) => (
+                            <button
+                              key={score}
+                              type="button"
+                              onClick={() => rateBooking(bk.id, score)}
+                              aria-label={`Rate ${score} out of 5`}
+                              title={`Rate ${score} out of 5`}
+                              className="rounded-lg px-1.5 py-1 text-[var(--warning)] hover:bg-[var(--warning)]/12"
+                            >
+                              <Star className="w-4 h-4 fill-current" />
+                            </button>
+                          ))}
+                        </div>
+                      ))}
                     <button
                       type="button"
                       onClick={() => setComplaintOutlet({ id: bk.outletId, name: bk.outletName })}

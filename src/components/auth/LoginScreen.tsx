@@ -49,7 +49,8 @@ export const LoginScreen: React.FC = () => {
   } = useAppState();
 
   const [authMethod, setAuthMethod] = useState<'otp' | 'password'>('password');
-  const [passwordAction, setPasswordAction] = useState<'login' | 'register'>('login');
+  const [passwordAction, setPasswordAction] = useState<'login' | 'register' | 'forgot'>('login');
+  const [forgotStep, setForgotStep] = useState<'phone' | 'reset'>('phone');
   const [registerRole, setRegisterRole] = useState<'rider' | 'garage' | 'manager'>('rider');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [countryCode, setCountryCode] = useState('+91');
@@ -60,13 +61,17 @@ export const LoginScreen: React.FC = () => {
   const [area, setArea] = useState('Madhapur');
   const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState('');
+  const [resetOtpHint, setResetOtpHint] = useState<string | undefined>();
   const [demoOtpHint, setDemoOtpHint] = useState<string | undefined>();
   const [recognizedLabel, setRecognizedLabel] = useState('');
   const [resendSeconds, setResendSeconds] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
   const [legalSheet, setLegalSheet] = useState<'terms' | 'privacy' | null>(null);
   const [demoSheetOpen, setDemoSheetOpen] = useState(false);
@@ -116,6 +121,56 @@ export const LoginScreen: React.FC = () => {
       await verifyOtpAndLogin(countryCode, phone, otp, fullName);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Invalid OTP');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRequestPasswordReset = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    setLoading(true);
+    try {
+      const result = await apiClient.requestPasswordResetOtpV1(countryCode, phone);
+      setResetOtpHint(result.devOtpHint);
+      setResetOtp(result.devOtpHint || '');
+      setForgotStep('reset');
+      setResendSeconds(result.resendCooldownSeconds);
+      setNoticeMsg('If an account exists for this number, a password reset code has been sent.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to request a password reset code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    if (newPassword.length < 6) {
+      setErrorMsg('Password must be at least 6 characters.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await apiClient.resetPasswordWithOtpV1({
+        countryCode,
+        phone,
+        otp: resetOtp,
+        newPassword,
+      });
+      setPasswordAction('login');
+      setForgotStep('phone');
+      setPassword('');
+      setNewPassword('');
+      setResetOtp('');
+      setResetOtpHint(undefined);
+      setNoticeMsg('Password updated. Sign in with your new password.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reset password. Check the code and try again.');
     } finally {
       setLoading(false);
     }
@@ -259,24 +314,32 @@ export const LoginScreen: React.FC = () => {
               )}
 
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--text-primary)] text-balance">
-                {authMethod === 'otp' && step === 'otp'
-                  ? 'Verify mobile OTP'
-                  : authMethod === 'password' && passwordAction === 'register'
-                    ? registerRole === 'garage'
-                      ? 'Register Garage Partner'
-                      : registerRole === 'manager'
-                        ? 'Register Showroom Manager'
-                        : 'Create Rider account'
-                    : 'Welcome back'}
+                {passwordAction === 'forgot'
+                  ? forgotStep === 'phone'
+                    ? 'Reset your password'
+                    : 'Choose a new password'
+                  : authMethod === 'otp' && step === 'otp'
+                    ? 'Verify mobile OTP'
+                    : authMethod === 'password' && passwordAction === 'register'
+                      ? registerRole === 'garage'
+                        ? 'Register Garage Partner'
+                        : registerRole === 'manager'
+                          ? 'Register Showroom Manager'
+                          : 'Create Rider account'
+                      : 'Welcome back'}
               </h1>
               <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-                {authMethod === 'otp' && step === 'otp'
-                  ? `Enter the OTP sent to ${countryCode} ${phone}`
-                  : 'All 5 roles (Rider, Garage, Manager, Supervisor, Admin) sign in here with mobile & password or OTP.'}
+                {passwordAction === 'forgot'
+                  ? forgotStep === 'phone'
+                    ? 'Enter the mobile number linked to your account. We will send a verification code if it is registered.'
+                    : `Enter the code sent to ${countryCode} ${phone} and choose a new password.`
+                  : authMethod === 'otp' && step === 'otp'
+                    ? `Enter the OTP sent to ${countryCode} ${phone}`
+                    : 'All 5 roles (Rider, Garage, Manager, Supervisor, Admin) sign in here with mobile & password or OTP.'}
               </p>
 
               {/* Auth Method Segmented Control */}
-              {(authMethod === 'password' || step === 'phone') && (
+              {passwordAction !== 'forgot' && (authMethod === 'password' || step === 'phone') && (
                 <div className="mt-5 grid grid-cols-2 rounded-2xl bg-[var(--surface-secondary)] p-1 border border-[var(--border)]">
                   <button
                     type="button"
@@ -320,8 +383,150 @@ export const LoginScreen: React.FC = () => {
                   {errorMsg}
                 </div>
               )}
+              {noticeMsg && (
+                <div
+                  role="status"
+                  className="mt-4 rounded-xl border border-[var(--success)]/35 bg-[var(--success)]/10 px-3.5 py-2.5 text-xs font-medium text-[var(--success)]"
+                >
+                  {noticeMsg}
+                </div>
+              )}
 
-              {authMethod === 'password' ? (
+              {passwordAction === 'forgot' ? (
+                <form
+                  onSubmit={forgotStep === 'phone' ? handleRequestPasswordReset : handleResetPassword}
+                  className="mt-5 space-y-4"
+                >
+                  {forgotStep === 'phone' ? (
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                        Mobile Number
+                      </label>
+                      <div className="flex gap-2">
+                        <select
+                          aria-label="Country code"
+                          value={countryCode}
+                          onChange={(e) => setCountryCode(e.target.value)}
+                          className="h-12 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-sm font-medium text-[var(--text-primary)] focus:border-[var(--primary)] focus:outline-none"
+                        >
+                          {COUNTRY_CODES.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="relative flex-1">
+                          <Phone className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            required
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="91210 88220"
+                            className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] pl-10 pr-3.5 text-sm font-mono-num text-[var(--text-primary)] focus:border-[var(--primary)] focus:bg-[var(--surface)] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                        Reset code requested for <strong className="text-[var(--text-primary)]">{countryCode} {phone}</strong>
+                      </div>
+                      {resetOtpHint && (
+                        <div className="rounded-xl border border-[var(--success)]/35 bg-[var(--success)]/10 px-3.5 py-2.5 text-xs text-[var(--success)]">
+                          Development OTP: <strong className="font-mono-num">{resetOtpHint}</strong>
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                          Verification Code
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          required
+                          value={resetOtp}
+                          onChange={(e) => setResetOtp(e.target.value)}
+                          placeholder="6-digit OTP"
+                          className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-4 text-center text-xl font-mono-num tracking-[0.4em] text-[var(--text-primary)] focus:border-[var(--primary)] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                          New Password
+                        </label>
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          required
+                          minLength={6}
+                          maxLength={128}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="At least 6 characters"
+                          className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 text-sm text-[var(--text-primary)] focus:border-[var(--primary)] focus:outline-none"
+                        />
+                      </div>
+                      <div className="text-center">
+                        <button
+                          type="button"
+                          disabled={resendSeconds > 0 || loading}
+                          onClick={() => void handleRequestPasswordReset()}
+                          className="text-xs font-medium text-[var(--primary)] disabled:text-[var(--text-secondary)] min-h-[40px] px-3"
+                        >
+                          {resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : 'Resend code'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgotStep('phone');
+                            setResetOtp('');
+                            setResetOtpHint(undefined);
+                            setErrorMsg(null);
+                            setNoticeMsg(null);
+                          }}
+                          className="ml-3 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] min-h-[40px] px-2"
+                        >
+                          Change number
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full h-12 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-sm font-semibold text-white shadow-md shadow-[var(--primary)]/20 active:scale-[0.99] transition-all disabled:opacity-60"
+                  >
+                    {loading
+                      ? forgotStep === 'phone'
+                        ? 'Sending code...'
+                        : 'Updating password...'
+                      : forgotStep === 'phone'
+                        ? 'Send reset code'
+                        : 'Reset password'}
+                  </button>
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasswordAction('login');
+                        setForgotStep('phone');
+                        setResetOtp('');
+                        setResetOtpHint(undefined);
+                        setErrorMsg(null);
+                        setNoticeMsg(null);
+                      }}
+                      className="text-xs font-medium text-[var(--primary)] hover:underline min-h-[40px] px-2"
+                    >
+                      Back to sign in
+                    </button>
+                  </div>
+                </form>
+              ) : authMethod === 'password' ? (
                 <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-4">
                   {passwordAction === 'register' && (
                     <div className="space-y-2">
@@ -571,6 +776,25 @@ export const LoginScreen: React.FC = () => {
                             : 'Create Rider Account'
                         : 'Sign In with Password'}
                   </button>
+
+                  {passwordAction === 'login' && !demoMode && (
+                    <div className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordAction('forgot');
+                          setForgotStep('phone');
+                          setResetOtp('');
+                          setResetOtpHint(undefined);
+                          setErrorMsg(null);
+                          setNoticeMsg(null);
+                        }}
+                        className="text-xs font-medium text-[var(--primary)] hover:underline min-h-[36px] px-2"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                  )}
 
                   <div className="text-center">
                     <button

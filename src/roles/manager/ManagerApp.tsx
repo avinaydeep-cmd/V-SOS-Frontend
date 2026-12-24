@@ -18,6 +18,7 @@ import {
   LogOut,
   Plus,
   Settings,
+  ShoppingBag,
   User,
   Users,
 } from 'lucide-react';
@@ -29,9 +30,10 @@ import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherContr
 import { BranchCapacitySettings } from '../../components/partner/BranchCapacitySettings';
 import { BranchScheduleSettings } from '../../components/partner/BranchScheduleSettings';
 import { BranchServiceCatalogSettings } from '../../components/partner/BranchServiceCatalogSettings';
+import { BranchSpareInventorySettings } from '../../components/partner/BranchSpareInventorySettings';
 
 type ManagerTab = 'overview' | 'jobs' | 'team' | 'branches' | 'profile';
-type ProfileSub = 'subscription' | 'reports' | 'services' | 'settings';
+type ProfileSub = 'subscription' | 'reports' | 'services' | 'spares' | 'settings';
 
 export const ManagerApp: React.FC = () => {
   const {
@@ -76,6 +78,7 @@ export const ManagerApp: React.FC = () => {
   const [supervisorStatusSavingId, setSupervisorStatusSavingId] = useState<string | null>(null);
   const [supervisorStatusError, setSupervisorStatusError] = useState<string | null>(null);
   const [subscriptionSavingId, setSubscriptionSavingId] = useState<string | null>(null);
+  const [spareEtaDrafts, setSpareEtaDrafts] = useState<Record<string, string>>({});
 
   if (!branch) {
     return (
@@ -138,25 +141,28 @@ export const ManagerApp: React.FC = () => {
 
   const handleSpareReply = (
     bookingId: string,
-    spares: RequestedSpare[],
     idx: number,
     response: RequestedSpare['response']
   ) => {
-    const next = spares.map((s, i) =>
-      i === idx
-        ? { ...s, response, expectedDate: response === 'ordered' ? '2 days' : undefined }
-        : s
-    );
-    respondToBookingSpares(bookingId, next);
+    if (response !== 'pending') {
+      respondToBookingSpares(
+        bookingId,
+        idx,
+        response,
+        response === 'ordered' ? spareEtaDrafts[`${bookingId}:${idx}`] : undefined
+      );
+    }
   };
 
-  const categoryChartData = [
-    { name: 'General', jobs: branchBookings.filter((b) => b.serviceType === 'General Service').length + 14 },
-    { name: 'Brakes', jobs: branchBookings.filter((b) => b.serviceType === 'Brake Inspection').length + 9 },
-    { name: 'Oil', jobs: 18 },
-    { name: 'Electrical', jobs: 7 },
-    { name: 'Chain', jobs: 11 },
-  ];
+  const reportingMonth = new Date().toISOString().slice(0, 7);
+  const monthlyBranchBookings = branchBookings.filter((booking) => booking.date.startsWith(reportingMonth));
+  const categoryChartData = Array.from(new Set(monthlyBranchBookings.map((booking) => booking.serviceType)))
+    .filter(Boolean)
+    .map((name) => ({
+      name,
+      jobs: monthlyBranchBookings.filter((booking) => booking.serviceType === name).length,
+    }))
+    .sort((a, b) => b.jobs - a.jobs);
 
   const navItems: MobileNavItem[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -333,21 +339,38 @@ export const ManagerApp: React.FC = () => {
                     {bk.sparesRequested.map((sp, i) => (
                       <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="text-[var(--text-primary)] font-medium">{sp.partName}</span>
-                        <div className="flex gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {(['in_stock', 'ordered', 'not_available'] as const).map((resp) => (
                             <button
                               key={resp}
                               type="button"
-                              onClick={() => handleSpareReply(bk.id, bk.sparesRequested, i, resp)}
+                              onClick={() => handleSpareReply(bk.id, i, resp)}
+                              disabled={['waiting_for_approval', 'quality_check', 'ready', 'completed', 'declined', 'cancelled'].includes(bk.status)}
                               className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold min-h-[34px] ${
                                 sp.response === resp
                                   ? 'bg-[var(--success)] text-white'
-                                  : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
+                                  : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] disabled:opacity-45'
                               }`}
                             >
-                              {resp === 'in_stock' ? 'In Stock' : resp === 'ordered' ? 'Order (2d)' : 'N/A'}
+                              {resp === 'in_stock' ? 'In Stock' : resp === 'ordered' ? 'Order' : 'N/A'}
                             </button>
                           ))}
+                          <label className="flex items-center gap-1 text-[var(--text-secondary)]">
+                            ETA
+                            <input
+                              type="date"
+                              min={new Date().toISOString().slice(0, 10)}
+                              value={spareEtaDrafts[`${bk.id}:${i}`] ?? sp.expectedDate ?? ''}
+                              onChange={(event) =>
+                                setSpareEtaDrafts((drafts) => ({
+                                  ...drafts,
+                                  [`${bk.id}:${i}`]: event.target.value,
+                                }))
+                              }
+                              disabled={['waiting_for_approval', 'quality_check', 'ready', 'completed', 'declined', 'cancelled'].includes(bk.status)}
+                              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-[var(--text-primary)] disabled:opacity-45"
+                            />
+                          </label>
                         </div>
                       </div>
                     ))}
@@ -661,6 +684,7 @@ export const ManagerApp: React.FC = () => {
                 { id: 'subscription', label: 'Subscription', icon: CreditCard },
                 { id: 'reports', label: 'Reports', icon: FileBarChart },
                 { id: 'services', label: 'Services', icon: Settings },
+                { id: 'spares', label: 'Spare Stock', icon: ShoppingBag },
                 { id: 'settings', label: 'Settings', icon: Settings },
               ].map((s) => (
                 <button
@@ -687,6 +711,16 @@ export const ManagerApp: React.FC = () => {
                     updateOutletService(branch.id, serviceId, patch)
                   }
                 />
+              </div>
+            )}
+
+            {profileSub === 'spares' && (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+                {demoMode ? (
+                  <p className="text-xs text-[var(--text-secondary)]">Live inventory management is available after signing in to a partner account.</p>
+                ) : (
+                  <BranchSpareInventorySettings branchId={branch.id} branchType="SHOWROOM" />
+                )}
               </div>
             )}
 
@@ -827,25 +861,31 @@ export const ManagerApp: React.FC = () => {
                 <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
                   Service Categories &amp; Monthly Volume
                 </h3>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={categoryChartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#303844' : '#E5E7EB'} />
-                      <XAxis dataKey="name" stroke={isDark ? '#A9B0BA' : '#68717D'} fontSize={12} />
-                      <YAxis stroke={isDark ? '#A9B0BA' : '#68717D'} fontSize={12} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: isDark ? '#1D232C' : '#FFFFFF',
-                          borderColor: isDark ? '#303844' : '#E5E7EB',
-                          color: isDark ? '#F5F6F8' : '#222831',
-                          fontSize: '12px',
-                          borderRadius: '12px',
-                        }}
-                      />
-                      <Bar dataKey="jobs" fill="#D92732" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                {categoryChartData.length === 0 ? (
+                  <div className="h-64 flex items-center justify-center text-sm text-[var(--text-secondary)]">
+                    No bookings are scheduled for this month.
+                  </div>
+                ) : (
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={categoryChartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#303844' : '#E5E7EB'} />
+                        <XAxis dataKey="name" stroke={isDark ? '#A9B0BA' : '#68717D'} fontSize={12} />
+                        <YAxis stroke={isDark ? '#A9B0BA' : '#68717D'} fontSize={12} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: isDark ? '#1D232C' : '#FFFFFF',
+                            borderColor: isDark ? '#303844' : '#E5E7EB',
+                            color: isDark ? '#F5F6F8' : '#222831',
+                            fontSize: '12px',
+                            borderRadius: '12px',
+                          }}
+                        />
+                        <Bar dataKey="jobs" fill="#D92732" radius={[6, 6, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
               </div>
             )}
 

@@ -12,20 +12,9 @@ import {
 } from 'recharts';
 import { Bot, Loader2, Send, Sparkles } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
-import { HYDERABAD_AREAS } from '../../data/seedData';
-import { AdminAssistantApiResult, apiClient } from '../../services/apiClient';
+import { AdminAssistantApiResult, AdminOverviewAnalytics, apiClient } from '../../services/apiClient';
 
-const SOS_TREND_DATA = [
-  { day: 'Mon', total: 24, accepted: 22, failed: 2 },
-  { day: 'Tue', total: 31, accepted: 28, failed: 3 },
-  { day: 'Wed', total: 28, accepted: 26, failed: 2 },
-  { day: 'Thu', total: 36, accepted: 33, failed: 3 },
-  { day: 'Fri', total: 42, accepted: 39, failed: 3 },
-  { day: 'Sat', total: 49, accepted: 44, failed: 5 },
-  { day: 'Sun', total: 38, accepted: 35, failed: 3 },
-];
-
-export const AdminOverviewCharts: React.FC = () => {
+export const AdminOverviewCharts: React.FC<{ analytics: AdminOverviewAnalytics }> = ({ analytics }) => {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
   const gridColor = isDark ? '#303844' : '#E5E7EB';
@@ -33,69 +22,88 @@ export const AdminOverviewCharts: React.FC = () => {
   const tooltipBg = isDark ? '#1D232C' : '#FFFFFF';
   const tooltipText = isDark ? '#F5F6F8' : '#222831';
 
-  const areaDemand = HYDERABAD_AREAS.slice(0, 7).map((a) => ({
-    area: a.name,
-    demand: a.sosDemandScore,
-  }));
-
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div className="lg:col-span-7 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
-            Hyderabad SOS Requests vs Accepted (7d)
+            SOS Requests vs Accepted Dispatches (7d)
           </h3>
-          <span className="text-xs font-mono-num font-bold text-[var(--success)] shrink-0">
-            91.5% Avg
-          </span>
+          <span className="text-xs text-[var(--text-secondary)] shrink-0">UTC</span>
         </div>
         <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={SOS_TREND_DATA}>
-              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-              <XAxis dataKey="day" stroke={axisColor} fontSize={11} />
-              <YAxis stroke={axisColor} fontSize={11} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: tooltipBg,
-                  borderColor: gridColor,
-                  color: tooltipText,
-                  fontSize: '12px',
-                  borderRadius: '12px',
-                }}
-              />
-              <Area type="monotone" dataKey="total" stroke="#D92732" fill="#D92732" fillOpacity={0.16} />
-              <Area type="monotone" dataKey="accepted" stroke="#16845B" fill="#16845B" fillOpacity={0.18} />
-            </AreaChart>
-          </ResponsiveContainer>
+          {analytics.sosTrend.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={analytics.sosTrend}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                <XAxis dataKey="day" stroke={axisColor} fontSize={11} />
+                <YAxis stroke={axisColor} fontSize={11} allowDecimals={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: tooltipBg,
+                    borderColor: gridColor,
+                    color: tooltipText,
+                    fontSize: '12px',
+                    borderRadius: '12px',
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="requests"
+                  name="Requests"
+                  stroke="#D92732"
+                  fill="#D92732"
+                  fillOpacity={0.16}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="accepted"
+                  name="Accepted dispatches"
+                  stroke="#16845B"
+                  fill="#16845B"
+                  fillOpacity={0.18}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-full flex items-center justify-center text-xs text-[var(--text-secondary)]">
+              No SOS data available for this period.
+            </div>
+          )}
         </div>
       </div>
 
       <div className="lg:col-span-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
-            Top SOS Demand Zones
+            Top SOS Areas (30d)
           </h3>
-          <span className="text-xs text-[var(--text-secondary)]">Index / 100</span>
+          <span className="text-xs text-[var(--text-secondary)]">Requests</span>
         </div>
         <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={areaDemand} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-              <XAxis type="number" stroke={axisColor} fontSize={11} />
-              <YAxis type="category" dataKey="area" stroke={axisColor} fontSize={11} width={82} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: tooltipBg,
-                  borderColor: gridColor,
-                  color: tooltipText,
-                  fontSize: '12px',
-                  borderRadius: '12px',
-                }}
-              />
-              <Bar dataKey="demand" fill="#D92732" radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          {analytics.demandZones.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={analytics.demandZones} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                <XAxis type="number" stroke={axisColor} fontSize={11} allowDecimals={false} />
+                <YAxis type="category" dataKey="area" stroke={axisColor} fontSize={11} width={82} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: tooltipBg,
+                    borderColor: gridColor,
+                    color: tooltipText,
+                    fontSize: '12px',
+                    borderRadius: '12px',
+                  }}
+                />
+                <Bar dataKey="requests" name="SOS requests" fill="#D92732" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-full flex items-center justify-center text-xs text-[var(--text-secondary)]">
+              No SOS area data available for this period.
+            </div>
+          )}
         </div>
       </div>
     </div>

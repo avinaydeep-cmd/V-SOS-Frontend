@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -29,6 +29,21 @@ const STATUS_FLOW: { status: BookingStatus; label: string }[] = [
   { status: 'completed', label: 'Completed' },
 ];
 
+const NEXT_BOOKING_STATUSES: Partial<Record<BookingStatus, BookingStatus[]>> = {
+  pending: ['confirmed', 'declined'],
+  confirmed: ['not_started', 'inspection', 'in_progress', 'cancelled'],
+  not_started: ['inspection', 'in_progress', 'cancelled'],
+  inspection: ['in_progress', 'waiting_for_parts', 'quality_check'],
+  in_progress: ['waiting_for_parts', 'quality_check'],
+  waiting_for_parts: ['in_progress', 'cancelled'],
+  waiting_for_approval: [],
+  quality_check: ['ready', 'in_progress'],
+  ready: ['completed', 'in_progress'],
+  completed: [],
+  declined: [],
+  cancelled: [],
+};
+
 export const SupervisorApp: React.FC = () => {
   const {
     demoMode,
@@ -44,13 +59,33 @@ export const SupervisorApp: React.FC = () => {
     updateBookingStatus,
     requestAdditionalWorkApproval,
     createBooking,
-    addNotification,
     logout,
   } = useAppState();
 
   const supervisor = supervisors.find((s) => s.id === activeSupervisorId) || supervisors[0];
   const branch = outlets.find((o) => o.id === supervisor?.branchId) || outlets[0];
-  const teamMechanics = branch ? mechanics.filter((m) => m.outletId === branch.id) : [];
+  const teamMechanics = useMemo(
+    () => (branch ? mechanics.filter((m) => m.outletId === branch.id) : []),
+    [branch?.id, mechanics]
+  );
+  const walkInServices = useMemo(
+    () => {
+      const catalog = branch?.serviceCatalog?.filter((service) => service.isActive !== false) || [];
+      if (catalog.length > 0 || !demoMode) return catalog;
+      return SERVICE_TYPES.map((name, index) => ({
+        id: `demo-service-${index}`,
+        name,
+        category: 'Service',
+        basePriceInr: 850,
+        durationMins: 90,
+      }));
+    },
+    [branch?.serviceCatalog, demoMode]
+  );
+  const availableMechanics = useMemo(
+    () => teamMechanics.filter((mechanic) => mechanic.status === 'available'),
+    [teamMechanics]
+  );
 
   const [tab, setTab] = useState<SupTab>('dashboard');
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
@@ -59,9 +94,9 @@ export const SupervisorApp: React.FC = () => {
   const [approvalCost, setApprovalCost] = useState(650);
 
   const [walkCustomer, setWalkCustomer] = useState('');
-  const [walkBike, setWalkBike] = useState('Honda Activa 6G · TS09 XY 1122');
-  const [walkService, setWalkService] = useState(SERVICE_TYPES[0]);
-  const [walkMech, setWalkMech] = useState(teamMechanics[0]?.id || '');
+  const [walkBike, setWalkBike] = useState('');
+  const [walkServiceId, setWalkServiceId] = useState('');
+  const [walkMech, setWalkMech] = useState('');
   const [walkDone, setWalkDone] = useState(false);
   const [walkSaving, setWalkSaving] = useState(false);
   const [walkError, setWalkError] = useState<string | null>(null);
@@ -71,6 +106,17 @@ export const SupervisorApp: React.FC = () => {
   const [newMechSkill, setNewMechSkill] = useState('General Service');
   const [mechanicSaving, setMechanicSaving] = useState(false);
   const [mechanicError, setMechanicError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!walkInServices.some((service) => service.id === walkServiceId)) {
+      setWalkServiceId(walkInServices[0]?.id || '');
+    }
+    if (!availableMechanics.some((mechanic) => mechanic.id === walkMech)) {
+      setWalkMech(availableMechanics[0]?.id || '');
+    }
+  }, [walkInServices, walkServiceId, availableMechanics, walkMech]);
+
+  const selectedWalkInService = walkInServices.find((service) => service.id === walkServiceId);
 
   if (!supervisor || !branch) {
     return (
@@ -104,18 +150,19 @@ export const SupervisorApp: React.FC = () => {
 
   const handleWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!walkCustomer.trim() || walkSaving) return;
+    if (!walkCustomer.trim() || !selectedWalkInService || !walkMech || walkSaving) return;
     setWalkSaving(true);
     setWalkError(null);
     try {
       await createBooking({
         outletId: branch.id,
-        serviceType: walkService,
+        serviceId: selectedWalkInService.id,
+        serviceType: selectedWalkInService.name,
         problemDescription: 'Walk-in showroom bay intake',
         date: new Date().toISOString().slice(0, 10),
         timeSlot: 'Walk-In',
         sparesRequested: [],
-        estimatedCost: 850,
+        estimatedCost: selectedWalkInService.basePriceInr,
         isWalkIn: true,
         riderName: walkCustomer.trim(),
         vehicleLabel: walkBike,
@@ -262,10 +309,11 @@ export const SupervisorApp: React.FC = () => {
                           key={m.id}
                           type="button"
                           onClick={() => assignMechanicToBooking(job.id, m.id)}
+                          disabled={m.status !== 'available' && job.mechanicId !== m.id}
                           className={`rounded-xl border px-3.5 py-2 text-xs font-semibold min-h-[40px] transition-colors ${
                             job.mechanicId === m.id
                               ? 'border-[var(--success)] bg-[var(--success)] text-white'
-                              : 'border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-primary)]'
+                              : 'border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-primary)] disabled:opacity-45'
                           }`}
                         >
                           {m.name} · {m.activeJobsCount > 0 ? `${m.activeJobsCount} active` : 'Free'}
@@ -280,7 +328,11 @@ export const SupervisorApp: React.FC = () => {
                       Workshop Status
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {STATUS_FLOW.map((sf) => (
+                      {STATUS_FLOW.filter(
+                        (sf) =>
+                          sf.status === job.status ||
+                          NEXT_BOOKING_STATUSES[job.status]?.includes(sf.status)
+                      ).map((sf) => (
                         <button
                           key={sf.status}
                           type="button"
@@ -323,23 +375,10 @@ export const SupervisorApp: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setApprovalJobId(job.id)}
-                      className="md:col-span-2 h-11 rounded-xl border border-[var(--warning)]/45 bg-[var(--warning)]/12 text-xs font-semibold text-[var(--warning)]"
+                      disabled={job.status !== 'inspection' && job.status !== 'in_progress'}
+                      className="md:col-span-2 h-11 rounded-xl border border-[var(--warning)]/45 bg-[var(--warning)]/12 text-xs font-semibold text-[var(--warning)] disabled:opacity-45"
                     >
                       Ask Approval
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        addNotification({
-                          targetRole: 'manager',
-                          title: `Supervisor Update (${job.id})`,
-                          message: `${supervisor.name} updated ${job.id} (${job.status.replace(/_/g, ' ')}).`,
-                          type: 'booking',
-                        })
-                      }
-                      className="md:col-span-2 h-11 rounded-xl border border-[var(--success)]/45 bg-[var(--success)]/12 text-xs font-semibold text-[var(--success)]"
-                    >
-                      Notify Mgr
                     </button>
                   </div>
                 </div>
@@ -479,34 +518,49 @@ export const SupervisorApp: React.FC = () => {
               required
               value={walkBike}
               onChange={(e) => setWalkBike(e.target.value)}
-              placeholder="Vehicle Model & Reg No"
+              placeholder="Vehicle model · registration number"
               className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
             />
             <div className="grid grid-cols-2 gap-3">
               <select
-                value={walkService}
-                onChange={(e) => setWalkService(e.target.value)}
+                value={walkServiceId}
+                onChange={(e) => setWalkServiceId(e.target.value)}
+                required
                 className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
               >
-                {SERVICE_TYPES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
+                {walkInServices.map((service) => (
+                  <option key={service.id} value={service.id}>
+                    {service.name} · ₹{service.basePriceInr}
                   </option>
                 ))}
               </select>
               <select
                 value={walkMech}
                 onChange={(e) => setWalkMech(e.target.value)}
+                required
                 className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
               >
-                {teamMechanics.map((m) => (
+                {availableMechanics.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
                   </option>
                 ))}
               </select>
             </div>
-            <button type="submit" disabled={walkSaving} className="w-full h-12 rounded-xl bg-[var(--primary)] font-bold text-white disabled:opacity-50">
+            {!selectedWalkInService || availableMechanics.length === 0 ? (
+              <p className="text-xs text-[var(--warning)]">
+                Configure an active service and an available mechanic for this branch before registering a walk-in.
+              </p>
+            ) : (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Base service estimate: ₹{selectedWalkInService.basePriceInr}. Any additional repairs require rider approval.
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={walkSaving || !selectedWalkInService || !walkMech}
+              className="w-full h-12 rounded-xl bg-[var(--primary)] font-bold text-white disabled:opacity-50"
+            >
               {walkSaving ? 'Creating Walk-In Job...' : 'Create Walk-In Job & Assign Mechanic'}
             </button>
             {walkError && (

@@ -6,7 +6,6 @@ import {
   Crosshair,
   MapPin,
   Phone,
-  RefreshCw,
   Share2,
   ShieldAlert,
   Star,
@@ -803,14 +802,20 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => retrySOSDispatch(latestRiderSOS.id)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-xs font-semibold text-white min-h-[44px]"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Retry SOS Dispatch</span>
-                </button>
+                {demoMode ? (
+                  <button
+                    type="button"
+                    onClick={() => retrySOSDispatch(latestRiderSOS.id)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-xs font-semibold text-white min-h-[44px]"
+                  >
+                    Retry SOS Dispatch
+                  </button>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    This request cannot be retried with its original payment. To request help again, start a new SOS;
+                    it will receive a new quote and payment flow.
+                  </p>
+                )}
                 {demoMode && (
                   <button
                     type="button"

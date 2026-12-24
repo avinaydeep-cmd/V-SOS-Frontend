@@ -278,6 +278,7 @@ export interface ServiceHistoryRecord {
 
 export interface MarketplaceVehicle {
   id: string;
+  code?: string;
   condition: 'New' | 'Used';
   category: 'Motorcycle' | 'Scooter' | 'Electric';
   brand: string;
@@ -295,20 +296,64 @@ export interface MarketplaceVehicle {
   imageUrl?: string;
   status: 'approved' | 'pending_review' | 'rejected' | 'inactive';
   enquiriesCount: number;
+  moderationNote?: string | null;
+  createdAt?: string;
+}
+
+export interface MarketplaceEnquiryRecord {
+  id: string;
+  listingId: string;
+  listingCode: string;
+  listingLabel: string;
+  riderName: string;
+  riderPhone: string;
+  message: string;
+  status: 'NEW' | 'CONTACTED' | 'CLOSED';
+  createdAt: string;
 }
 
 export interface SparePartListing {
   id: string;
+  outletId?: string;
+  outletType?: 'garage' | 'showroom';
   name: string;
   brand: string;
   category: string;
   compatibleModels: string[];
   price: number;
   stockStatus: string;
+  stockQuantity?: number;
+  isActive?: boolean;
   shopName: string;
   area: string;
   distanceKm?: number;
   imageUrl?: string;
+}
+
+export interface SparePartOrderRecord {
+  id: string;
+  code: string;
+  status: 'HOLD_REQUESTED' | 'CONFIRMED' | 'DECLINED' | 'FULFILLED';
+  totalInr: number;
+  createdAt: string;
+  outletId?: string;
+  outletName?: string;
+  riderName?: string;
+  riderPhone?: string;
+  items: Array<{
+    id?: string;
+    sparePartId?: string;
+    partName: string;
+    quantity: number;
+    unitPriceInr: number;
+    sparePart?: { name: string; brand: string; category: string };
+  }>;
+}
+
+export interface SparePartCheckoutRecord {
+  id: string;
+  createdAt: string;
+  orders: SparePartOrderRecord[];
 }
 
 export interface RefundRecord {
@@ -366,7 +411,7 @@ export interface AppNotification {
   targetRole: UserRole | 'all';
   title: string;
   message: string;
-  type: 'sos' | 'booking' | 'spares' | 'refund' | 'reminder' | 'subscription' | 'complaint';
+  type: 'sos' | 'booking' | 'spares' | 'refund' | 'reminder' | 'subscription' | 'complaint' | 'announcement';
   read: boolean;
   timestamp: string;
 }
@@ -396,7 +441,8 @@ export interface AdminTeamMember {
   id: string;
   name: string;
   email: string;
-  adminRole: 'Super Admin' | 'Operations Admin' | 'Garage Onboarding Admin' | 'Showroom Admin' | 'Customer Support' | 'Finance Admin';
+  phone?: string;
+  adminRole: string;
   active: boolean;
   permissions: string[];
 }

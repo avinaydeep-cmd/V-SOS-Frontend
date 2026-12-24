@@ -35,9 +35,46 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
   const [year, setYear] = useState(2024);
   const [odometer, setOdometer] = useState(4200);
   const [invoicePreview, setInvoicePreview] = useState<string | null>(null);
+  const [reminderDrafts, setReminderDrafts] = useState<
+    Record<string, { days?: string; km?: string }>
+  >({});
+  const [reminderErrors, setReminderErrors] = useState<Record<string, string>>({});
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
   const vehicleHistory = selectedVehicle ? history.filter((h) => h.vehicleId === selectedVehicle.id) : [];
+
+  const saveReminderIntervals = (vehicle: Vehicle) => {
+    const draft = reminderDrafts[vehicle.id];
+    if (!draft) return;
+
+    const days = Number(draft.days ?? vehicle.reminderDaysInterval);
+    const km = Number(draft.km ?? vehicle.reminderKmInterval);
+    if (!Number.isInteger(days) || days < 30 || days > 365 || !Number.isInteger(km) || km < 500 || km > 15000) {
+      setReminderErrors((current) => ({
+        ...current,
+        [vehicle.id]: 'Use 30-365 days and 500-15,000 km for reminder intervals.',
+      }));
+      return;
+    }
+
+    const patch: Partial<Vehicle> = {};
+    if (days !== vehicle.reminderDaysInterval) patch.reminderDaysInterval = days;
+    if (km !== vehicle.reminderKmInterval) {
+      patch.reminderKmInterval = km;
+      patch.nextServiceDueOdo = vehicle.lastServiceOdo + km;
+    }
+    if (Object.keys(patch).length > 0) updateVehicle(vehicle.id, patch);
+    setReminderErrors((current) => {
+      const remaining = { ...current };
+      delete remaining[vehicle.id];
+      return remaining;
+    });
+    setReminderDrafts((current) => {
+      const remaining = { ...current };
+      delete remaining[vehicle.id];
+      return remaining;
+    });
+  };
 
   const handleAddVehicle = (e: React.FormEvent) => {
     e.preventDefault();
@@ -268,10 +305,16 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                     </label>
                     <input
                       type="number"
-                      value={v.reminderDaysInterval}
+                      min={30}
+                      max={365}
+                      value={reminderDrafts[v.id]?.days ?? v.reminderDaysInterval}
                       onChange={(e) =>
-                        updateVehicle(v.id, { reminderDaysInterval: Number(e.target.value) || 90 })
+                        setReminderDrafts((current) => ({
+                          ...current,
+                          [v.id]: { ...current[v.id], days: e.target.value },
+                        }))
                       }
+                      onBlur={() => saveReminderIntervals(v)}
                       className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 font-mono-num text-[var(--text-primary)]"
                     />
                   </div>
@@ -281,18 +324,25 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                     </label>
                     <input
                       type="number"
-                      value={v.reminderKmInterval}
-                      onChange={(e) => {
-                        const val = Number(e.target.value) || 3000;
-                        updateVehicle(v.id, {
-                          reminderKmInterval: val,
-                          nextServiceDueOdo: v.lastServiceOdo + val,
-                        });
-                      }}
+                      min={500}
+                      max={15000}
+                      value={reminderDrafts[v.id]?.km ?? v.reminderKmInterval}
+                      onChange={(e) =>
+                        setReminderDrafts((current) => ({
+                          ...current,
+                          [v.id]: { ...current[v.id], km: e.target.value },
+                        }))
+                      }
+                      onBlur={() => saveReminderIntervals(v)}
                       className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 font-mono-num text-[var(--text-primary)]"
                     />
                   </div>
                 </div>
+                {reminderErrors[v.id] && (
+                  <p role="alert" className="text-xs text-[var(--danger)]">
+                    {reminderErrors[v.id]}
+                  </p>
+                )}
 
                 <button
                   type="button"

@@ -6,11 +6,10 @@ import {
   Plus,
   Search,
   ShoppingBag,
-  Tag,
   X,
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
-import { BRAND_MODELS, HYDERABAD_AREAS, IMAGES } from '../../data/seedData';
+import { BRAND_MODELS, HYDERABAD_AREAS } from '../../data/seedData';
 import { MarketplaceVehicle } from '../../types/bikesos';
 import { BottomSheet } from '../../components/mobile/BottomSheet';
 import { SmartImage } from '../../components/common/SmartImage';
@@ -21,14 +20,20 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
 }) => {
   const {
     marketplaceVehicles,
+    myMarketplaceListings,
+    marketplaceEnquiries,
+    demoMode,
     favoriteListingIds,
     toggleFavoriteListing,
     addMarketplaceVehicle,
+    requestMarketplaceEnquiry,
+    updateMarketplaceEnquiryStatus,
     sparesCatalog,
     sparesCart,
+    spareHoldOrders,
     addToSparesCart,
     removeFromSparesCart,
-    clearSparesCart,
+    submitSparesCart,
     riderProfile,
   } = useAppState();
 
@@ -39,9 +44,16 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
   const [selectedBike, setSelectedBike] = useState<MarketplaceVehicle | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [enquiryToast, setEnquiryToast] = useState<string | null>(null);
+  const [enquiryMessage, setEnquiryMessage] = useState('I am interested in a test ride or seller callback.');
+  const [enquirySubmitting, setEnquirySubmitting] = useState(false);
+  const [enquiryError, setEnquiryError] = useState<string | null>(null);
+  const [sellerEnquiryError, setSellerEnquiryError] = useState<string | null>(null);
+  const [sellerEnquirySavingId, setSellerEnquirySavingId] = useState<string | null>(null);
 
   const [sparesSearch, setSparesSearch] = useState('');
-  const [cartNotice, setCartNotice] = useState(false);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
+  const [cartSubmitting, setCartSubmitting] = useState(false);
 
   const [sellBrand, setSellBrand] = useState('Honda');
   const [sellModel, setSellModel] = useState('Activa 6G');
@@ -55,6 +67,7 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
   const [sellSubmitted, setSellSubmitted] = useState(false);
   const [sellSubmitting, setSellSubmitting] = useState(false);
   const [sellError, setSellError] = useState<string | null>(null);
+  const [sellImageFiles, setSellImageFiles] = useState<File[]>([]);
 
   const approvedListings = useMemo(() => {
     return marketplaceVehicles.filter((m) => {
@@ -71,7 +84,7 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
     });
   }, [marketplaceVehicles, condFilter, catFilter, search]);
 
-  const myListings = marketplaceVehicles.filter((m) => m.sellerName.includes(riderProfile.name));
+  const myListings = myMarketplaceListings;
 
   const filteredSpares = sparesCatalog.filter(
     (s) =>
@@ -109,9 +122,10 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
         verified: true,
         regNumberMasked: `${sellReg.slice(0, 6)}****`,
         description: sellDesc,
-        imageUrl: catMeta === 'scooter' ? IMAGES.scooter : catMeta === 'cruiser' ? IMAGES.cruiser : IMAGES.sport,
+        imageFiles: sellImageFiles,
       });
       setSellSubmitted(true);
+      setSellImageFiles([]);
     } catch (err) {
       setSellError(err instanceof Error ? err.message : 'Failed to submit listing');
     } finally {
@@ -119,9 +133,26 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
     }
   };
 
+  const handleSellerEnquiryStatus = async (
+    enquiryId: string,
+    status: 'CONTACTED' | 'CLOSED'
+  ) => {
+    setSellerEnquirySavingId(enquiryId);
+    setSellerEnquiryError(null);
+    try {
+      await updateMarketplaceEnquiryStatus(enquiryId, status);
+    } catch (error) {
+      setSellerEnquiryError(
+        error instanceof Error ? error.message : 'Unable to update callback request.'
+      );
+    } finally {
+      setSellerEnquirySavingId(null);
+    }
+  };
+
   const cartItems = sparesCart
     .map((c) => ({ ...c, item: sparesCatalog.find((s) => s.id === c.partId) }))
-    .filter((c) => Boolean(c.item));
+    .filter((c) => c.qty > 0);
   const cartTotal = cartItems.reduce((sum, c) => sum + (c.item?.price || 0) * c.qty, 0);
 
   return (
@@ -341,6 +372,11 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {filteredSpares.length === 0 && (
+                <p className="sm:col-span-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 text-xs text-[var(--text-secondary)]">
+                  No matching spare parts are currently available from partner shops.
+                </p>
+              )}
               {filteredSpares.map((part) => (
                 <div
                   key={part.id}
@@ -354,7 +390,10 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                       <span>
                         {part.brand} · {part.category}
                       </span>
-                      <span className="font-semibold text-[var(--success)]">{part.stockStatus}</span>
+                      <span className={`font-semibold ${part.stockQuantity !== undefined && part.stockQuantity <= 3 ? 'text-[var(--warning)]' : 'text-[var(--success)]'}`}>
+                        {part.stockStatus.replace(/_/g, ' ')}
+                        {part.stockQuantity !== undefined ? ` · ${part.stockQuantity} left` : ''}
+                      </span>
                     </div>
                     <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
                       {part.name}
@@ -373,8 +412,13 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                       </span>
                       <button
                         type="button"
-                        onClick={() => addToSparesCart(part.id)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-[var(--primary)] px-3.5 py-2 text-xs font-semibold text-white min-h-[40px]"
+                        disabled={part.stockQuantity !== undefined && (sparesCart.find((item) => item.partId === part.id)?.qty || 0) >= part.stockQuantity}
+                        onClick={() => {
+                          setCartNotice(null);
+                          setCartError(null);
+                          addToSparesCart(part.id);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[var(--primary)] px-3.5 py-2 text-xs font-semibold text-white min-h-[40px] disabled:opacity-50"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add to Bag</span>
@@ -408,9 +452,11 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                         className="flex items-center justify-between text-xs border-b border-[var(--border)] pb-2"
                       >
                         <div>
-                          <div className="text-[var(--text-primary)] font-semibold">{ci.item!.name}</div>
+                          <div className={`font-semibold ${ci.item ? 'text-[var(--text-primary)]' : 'text-[var(--danger)]'}`}>
+                            {ci.item?.name || 'Unavailable spare'}
+                          </div>
                           <div className="text-[var(--text-secondary)] font-mono-num">
-                            Qty {ci.qty} × ₹{ci.item!.price}
+                            {ci.item ? `Qty ${ci.qty} × ₹${ci.item.price}` : 'No longer available. Remove it to continue.'}
                           </div>
                         </div>
                         <button
@@ -427,25 +473,58 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                     <span>Estimated Total</span>
                     <span className="font-mono-num">₹{cartTotal.toLocaleString('en-IN')}</span>
                   </div>
+                  {sparesCart.some((item) => !sparesCatalog.some((part) => part.id === item.partId)) && (
+                    <p className="text-[11px] text-[var(--warning)]">
+                      Some cart items are no longer available. Remove them before submitting.
+                    </p>
+                  )}
                   <p className="text-[11px] text-[var(--text-secondary)]">
-                    Submitting sends a live stock-hold request to the Hyderabad shop. Pay on pickup.
+                    This reserves available stock pending shop confirmation. Pay on pickup; no online payment is taken.
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      clearSparesCart();
-                      setCartNotice(true);
+                    disabled={cartSubmitting || cartItems.length === 0 || cartItems.length !== sparesCart.length}
+                    onClick={async () => {
+                      setCartSubmitting(true);
+                      setCartError(null);
+                      setCartNotice(null);
+                      try {
+                        const codes = await submitSparesCart();
+                        setCartNotice(`Stock hold submitted: ${codes.join(', ')}. The shop must confirm it.`);
+                      } catch (error) {
+                        setCartError(error instanceof Error ? error.message : 'Stock hold request failed.');
+                      } finally {
+                        setCartSubmitting(false);
+                      }
                     }}
-                    className="w-full h-11 rounded-xl bg-[var(--success)] text-xs font-bold text-white"
+                    className="w-full h-11 rounded-xl bg-[var(--success)] text-xs font-bold text-white disabled:opacity-50"
                   >
-                    Send Stock Hold Request
+                    {cartSubmitting ? 'Submitting request…' : 'Request stock hold'}
                   </button>
                 </>
               )}
 
               {cartNotice && (
                 <div className="rounded-xl bg-[var(--success)]/12 border border-[var(--success)]/35 p-3 text-xs font-medium text-[var(--success)]">
-                  Stock-hold enquiry sent to shop! No upfront payment charged.
+                  {cartNotice}
+                </div>
+              )}
+              {cartError && <p role="alert" className="text-xs text-[var(--danger)]">{cartError}</p>}
+
+              {spareHoldOrders.length > 0 && (
+                <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                  <h4 className="text-xs font-bold text-[var(--text-primary)]">Your recent stock holds</h4>
+                  {spareHoldOrders.slice(0, 5).map((order) => (
+                    <div key={order.id} className="rounded-lg bg-[var(--surface-secondary)] p-2 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text-primary)]">{order.code}</span>
+                        <span className="text-[var(--text-secondary)]">{order.status.replace(/_/g, ' ')}</span>
+                      </div>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        {order.outletName || 'Partner shop'} · ₹{order.totalInr.toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -568,15 +647,50 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
               rows={2}
               value={sellDesc}
               onChange={(e) => setSellDesc(e.target.value)}
+              aria-label="Listing description"
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5 text-xs text-[var(--text-primary)]"
             />
+
+            <label className="block space-y-1 text-xs text-[var(--text-secondary)]">
+              Listing photos (up to 5; JPEG, PNG, or WebP; maximum 5 MB each)
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                onChange={(event) => {
+                  const files = Array.from(event.target.files || []);
+                  if (files.length > 5) {
+                    setSellError('Select no more than 5 listing photos.');
+                    event.target.value = '';
+                    return;
+                  }
+                  const invalidFile = files.find(
+                    (file) =>
+                      !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+                      file.size === 0 ||
+                      file.size > 5 * 1024 * 1024
+                  );
+                  if (invalidFile) {
+                    setSellError(`${invalidFile.name} must be a JPEG, PNG, or WebP file no larger than 5 MB.`);
+                    event.target.value = '';
+                    return;
+                  }
+                  setSellError(null);
+                  setSellImageFiles(files);
+                }}
+                className="block w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-2 text-[var(--text-primary)]"
+              />
+              {sellImageFiles.length > 0 && (
+                <span className="block text-[11px]">{sellImageFiles.map((file) => file.name).join(', ')}</span>
+              )}
+            </label>
 
             <button
               type="submit"
               disabled={sellSubmitting}
-              className="w-full h-12 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
+              className="w-full h-12 rounded-xl bg-[var(--primary)] text-xs font-bold text-white disabled:opacity-50"
             >
-              {sellSubmitting ? 'Submitting...' : 'Submit Listing for Admin Review'}
+              {sellSubmitting ? 'Uploading & submitting…' : 'Submit Listing for Admin Review'}
             </button>
 
             {sellError && (
@@ -588,7 +702,7 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
             {sellSubmitted && (
               <div className="rounded-xl bg-[var(--success)]/12 border border-[var(--success)]/35 p-3 text-xs font-medium text-[var(--success)] flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Submitted! Pending Super Admin approval before appearing in Buy Marketplace.</span>
+                <span>Submitted! Your listing is pending Super Admin review.</span>
               </div>
             )}
           </form>
@@ -622,24 +736,64 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                         {ml.status.replace('_', ' ').toUpperCase()}
                       </span>
                     </div>
+                    {ml.moderationNote && (
+                      <p className="mt-2 border-t border-[var(--border)] pt-2 text-[var(--danger)]">
+                        Moderator note: {ml.moderationNote}
+                      </p>
+                    )}
                   </div>
                 ))
               )}
             </div>
 
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2.5 text-xs">
-              <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
-                <Tag className="w-4 h-4 text-[var(--primary)]" /> Verified Exchange Dealers Nearby
+            {marketplaceEnquiries.length > 0 && (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
+                <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                  Buyer callback requests ({marketplaceEnquiries.length})
+                </h4>
+                {sellerEnquiryError && (
+                  <p role="alert" className="text-xs text-[var(--danger)]">{sellerEnquiryError}</p>
+                )}
+                {marketplaceEnquiries.map((enquiry) => (
+                  <div key={enquiry.id} className="rounded-xl border border-[var(--border)] p-3 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-[var(--text-primary)]">{enquiry.riderName} · {enquiry.listingLabel}</p>
+                        <p className="text-[var(--text-secondary)]">{enquiry.riderPhone}</p>
+                      </div>
+                      <span className="text-[10px] font-bold text-[var(--text-secondary)]">{enquiry.status}</span>
+                    </div>
+                    <p className="mt-2 text-[var(--text-secondary)]">{enquiry.message}</p>
+                    {enquiry.status !== 'CLOSED' && (
+                      <div className="mt-2 flex gap-2">
+                        {enquiry.status === 'NEW' && (
+                          <button
+                            type="button"
+                            disabled={sellerEnquirySavingId === enquiry.id}
+                            onClick={() => void handleSellerEnquiryStatus(enquiry.id, 'CONTACTED')}
+                            className="rounded-lg bg-[var(--primary)] px-3 py-2 font-semibold text-white disabled:opacity-50"
+                          >
+                            Mark contacted
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={sellerEnquirySavingId === enquiry.id}
+                          onClick={() => void handleSellerEnquiryStatus(enquiry.id, 'CLOSED')}
+                          className="rounded-lg border border-[var(--border)] px-3 py-2 font-semibold text-[var(--text-secondary)] disabled:opacity-50"
+                        >
+                          Close request
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3">
-                <div className="font-semibold text-[var(--text-primary)]">Deccan Pre-Owned Motors</div>
-                <div className="text-[var(--text-secondary)]">Jubilee Hills · Instant valuation &amp; RC transfer</div>
-              </div>
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3">
-                <div className="font-semibold text-[var(--text-primary)]">Hyderabad Two-Wheeler Exchange</div>
-                <div className="text-[var(--text-secondary)]">Ameerpet · Trade-in bonus on new Honda/TVS</div>
-              </div>
-            </div>
+            )}
+
+            <p className="rounded-xl border border-[var(--border)] p-3 text-xs text-[var(--text-secondary)]">
+              Exchange dealer offers are not available in the live marketplace yet.
+            </p>
           </div>
         </div>
       )}
@@ -679,16 +833,45 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
             </div>
             <button
               type="button"
-              onClick={() => setEnquiryToast(`Test ride / callback requested from ${selectedBike.sellerName}!`)}
-              className="w-full h-12 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
+              onClick={async () => {
+                if (!selectedBike) return;
+                setEnquirySubmitting(true);
+                setEnquiryError(null);
+                setEnquiryToast(null);
+                try {
+                  if (demoMode) {
+                    setEnquiryToast('Demo mode: no callback request was sent to a seller.');
+                  } else {
+                    await requestMarketplaceEnquiry(selectedBike.id, enquiryMessage);
+                    setEnquiryToast(`Callback request sent to ${selectedBike.sellerName}.`);
+                  }
+                } catch (error) {
+                  setEnquiryError(error instanceof Error ? error.message : 'Unable to send callback request.');
+                } finally {
+                  setEnquirySubmitting(false);
+                }
+              }}
+              disabled={enquirySubmitting || !enquiryMessage.trim()}
+              className="w-full h-12 rounded-xl bg-[var(--primary)] text-xs font-bold text-white disabled:opacity-50"
             >
-              Schedule Test Ride / Callback
+              {enquirySubmitting ? 'Sending request…' : 'Request test ride / callback'}
             </button>
+            <label className="block space-y-1 text-[11px] text-[var(--text-secondary)]">
+              Message for seller
+              <textarea
+                rows={3}
+                maxLength={400}
+                value={enquiryMessage}
+                onChange={(event) => setEnquiryMessage(event.target.value)}
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2 text-xs text-[var(--text-primary)]"
+              />
+            </label>
             {enquiryToast && (
               <div className="rounded-xl bg-[var(--success)]/12 border border-[var(--success)]/35 p-3 text-xs font-medium text-[var(--success)]">
                 {enquiryToast}
               </div>
             )}
+            {enquiryError && <p role="alert" className="text-xs text-[var(--danger)]">{enquiryError}</p>}
           </div>
         )}
       </BottomSheet>

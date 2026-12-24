@@ -12,6 +12,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
 export type PermissionStatusLabel = 'granted' | 'denied' | 'prompt' | 'web-fallback';
 
 const REFRESH_TOKEN_PREF_KEY = 'bikesos_refresh_token';
+const LEGACY_WEB_REFRESH_TOKEN_STORAGE_KEY = 'bikesos_refresh_token';
 let memoryRefreshToken: string | null = null;
 
 export const nativeBridge = {
@@ -35,6 +36,11 @@ export const nativeBridge = {
       } catch {
         // Fallback to memory only if Preferences fails
       }
+      return;
+    }
+
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(LEGACY_WEB_REFRESH_TOKEN_STORAGE_KEY);
     }
   },
 
@@ -49,7 +55,9 @@ export const nativeBridge = {
         return null;
       }
     }
-    return null;
+    if (typeof window === 'undefined') return null;
+    memoryRefreshToken = window.localStorage.getItem(LEGACY_WEB_REFRESH_TOKEN_STORAGE_KEY);
+    return memoryRefreshToken;
   },
 
   async clearRefreshToken(): Promise<void> {
@@ -60,6 +68,11 @@ export const nativeBridge = {
       } catch {
         // ignore
       }
+      return;
+    }
+
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(LEGACY_WEB_REFRESH_TOKEN_STORAGE_KEY);
     }
   },
 
