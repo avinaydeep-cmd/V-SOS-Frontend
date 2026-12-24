@@ -994,7 +994,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       rejectedGarageIds: [],
       attemptNumber: Number(s.attemptNumber || 1),
       countdownSeconds: s.offerExpiresAt
-        ? Math.max(0, Math.round((new Date(String(s.offerExpiresAt)).getTime() - Date.now()) / 1000))
+        ? Math.max(0, Math.ceil((new Date(String(s.offerExpiresAt)).getTime() - Date.now()) / 1000))
         : 0,
       garageDistanceKm: Number(s.garageDistanceKm || 0),
       etaMinutes: Number(s.etaMinutes || 0),
@@ -1798,7 +1798,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lng: rp.lng,
         area: rp.area,
         address: rp.address,
-        gpsAccuracyMeters: rp.gpsAccuracy,
+        gpsAccuracyMeters: Number.isInteger(rp.gpsAccuracy) && rp.gpsAccuracy >= 1 && rp.gpsAccuracy <= 2000
+          ? rp.gpsAccuracy
+          : undefined,
         issueSummary,
         idempotencyKey: payment.idempotencyKey,
         paymentId: payment.paymentId,
@@ -2599,25 +2601,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         planCode: plan.code,
         idempotencyKey: `subscription-${crypto.randomUUID()}`,
       });
-      if (!razorpayOrder) throw new Error('Razorpay checkout details are unavailable for this subscription.');
+      if (payment.status !== 'CAPTURED') {
+        if (!razorpayOrder) throw new Error('Razorpay checkout details are unavailable for this subscription.');
 
-      const checkoutResponse = await openRazorpayCheckout({
-        key: razorpayOrder.keyId,
-        amount: razorpayOrder.amountPaise,
-        currency: razorpayOrder.currency,
-        orderId: razorpayOrder.orderId,
-        name: 'BIKE SOS',
-        description: plan.name,
-        customerName: authUser?.name || 'Partner',
-        phone: authUser?.phone || '',
-        referenceId,
-      });
-      await apiClient.verifyPayment({
-        paymentId: payment.id,
-        razorpayOrderId: checkoutResponse.razorpay_order_id,
-        razorpayPaymentId: checkoutResponse.razorpay_payment_id,
-        razorpaySignature: checkoutResponse.razorpay_signature,
-      });
+        const checkoutResponse = await openRazorpayCheckout({
+          key: razorpayOrder.keyId,
+          amount: razorpayOrder.amountPaise,
+          currency: razorpayOrder.currency,
+          orderId: razorpayOrder.orderId,
+          name: 'BIKE SOS',
+          description: plan.name,
+          customerName: authUser?.name || 'Partner',
+          phone: authUser?.phone || '',
+          referenceId,
+        });
+        await apiClient.verifyPayment({
+          paymentId: payment.id,
+          razorpayOrderId: checkoutResponse.razorpay_order_id,
+          razorpayPaymentId: checkoutResponse.razorpay_payment_id,
+          razorpaySignature: checkoutResponse.razorpay_signature,
+        });
+      }
       await refreshFromServer();
     } catch (err) {
       reportError(err, 'Subscription payment could not be completed');

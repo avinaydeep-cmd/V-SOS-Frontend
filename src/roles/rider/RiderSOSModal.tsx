@@ -331,7 +331,9 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                     GPS Accuracy
                   </label>
                   <div className="h-11 flex items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-mono-num font-semibold text-[var(--success)]">
-                    ±{riderProfile.gpsAccuracy}m · Locked
+                    {riderProfile.gpsAccuracy > 0
+                      ? `±${riderProfile.gpsAccuracy}m · Locked`
+                      : 'Manual location · accuracy unavailable'}
                   </div>
                 </div>
               </div>
@@ -486,7 +488,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
               <div className="sm:col-span-7 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--primary)]">
-                    Attempt #{latestRiderSOS.attemptNumber} of {latestRiderSOS.eligibleGarageIds.length}
+                    Attempt #{latestRiderSOS.attemptNumber}
                   </span>
                   <span className="font-mono-num text-lg font-bold text-[var(--primary)]">
                     {latestRiderSOS.countdownSeconds}s

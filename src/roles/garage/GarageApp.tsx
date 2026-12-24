@@ -186,7 +186,9 @@ export const GarageApp: React.FC = () => {
               <div className="font-mono-num text-2xl font-bold text-[var(--primary)]">
                 {sos.countdownSeconds}s
               </div>
-              <div className="text-[10px] text-[var(--text-secondary)]">Respond now</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">
+                {sos.countdownSeconds > 0 ? 'Respond now' : 'Offer expired · updating'}
+              </div>
             </div>
           </div>
 
@@ -225,17 +227,19 @@ export const GarageApp: React.FC = () => {
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
+                  disabled={sos.countdownSeconds <= 0}
                   onClick={() =>
                     acceptSOSRequest(sos.id, garage.id, selectedMechForSOS || garageMechs[0]?.id)
                   }
-                  className="h-12 rounded-xl bg-[var(--success)] text-xs font-bold text-white"
+                  className="h-12 rounded-xl bg-[var(--success)] text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Accept &amp; Dispatch
                 </button>
                 <button
                   type="button"
+                  disabled={sos.countdownSeconds <= 0}
                   onClick={() => rejectSOSRequest(sos.id, garage.id, 'Rejected by garage partner')}
-                  className="h-12 rounded-xl border border-[var(--danger)]/45 bg-[var(--danger)]/10 text-xs font-semibold text-[var(--danger)]"
+                  className="h-12 rounded-xl border border-[var(--danger)]/45 bg-[var(--danger)]/10 text-xs font-semibold text-[var(--danger)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Decline (Skip)
                 </button>
@@ -304,6 +308,41 @@ export const GarageApp: React.FC = () => {
           </div>
         </div>
       ))}
+
+      {completedSOS.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">Completed SOS History</h3>
+          {completedSOS.map((sos) => (
+            <article key={sos.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2">
+              <div className="flex flex-wrap justify-between gap-2">
+                <div>
+                  <div className="text-xs font-mono-num font-bold uppercase text-[var(--success)]">
+                    {sos.id} · {sos.status.replace(/_/g, ' ')}
+                  </div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">
+                    {sos.riderName} · {sos.vehicleLabel}
+                  </div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    Mechanic: {sos.assignedMechanicName || 'Not assigned'} · {sos.issueSummary}
+                  </div>
+                </div>
+                <div className="text-xs text-[var(--text-secondary)]">{sos.address}</div>
+              </div>
+              {sos.timeline.length > 0 && (
+                <div className="border-t border-[var(--border)] pt-2 space-y-1">
+                  {sos.timeline.map((event, index) => (
+                    <div key={`${sos.id}-${index}`} className="flex gap-2 text-[11px]">
+                      <span className="shrink-0 font-mono-num text-[var(--text-secondary)]">{event.time}</span>
+                      <span className="font-medium text-[var(--text-primary)]">{event.label}</span>
+                      {event.detail && <span className="text-[var(--text-secondary)]">· {event.detail}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))}
+        </section>
+      )}
     </div>
   );
 

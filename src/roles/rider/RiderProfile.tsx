@@ -229,24 +229,37 @@ export const RiderProfile: React.FC = () => {
               {mySOS.map((s) => (
                 <div
                   key={s.id}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-xs flex justify-between gap-2"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-xs space-y-2"
                 >
-                  <div>
-                    <div className="font-bold text-[var(--text-primary)] font-mono-num">
-                      {s.id} · {s.area}
-                    </div>
-                    <div className="text-[var(--text-secondary)]">{s.issueSummary}</div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-semibold text-[var(--text-primary)] uppercase">
-                      {s.status.replace(/_/g, ' ')}
-                    </div>
-                    {s.refundStatus !== 'none' && (
-                      <div className="font-semibold text-[var(--success)]">
-                        ₹50 Refund: {s.refundStatus}
+                  <div className="flex justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-[var(--text-primary)] font-mono-num">
+                        {s.id} · {s.area}
                       </div>
-                    )}
+                      <div className="text-[var(--text-secondary)]">{s.issueSummary}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-semibold text-[var(--text-primary)] uppercase">
+                        {s.status.replace(/_/g, ' ')}
+                      </div>
+                      {s.refundStatus !== 'none' && (
+                        <div className="font-semibold text-[var(--success)]">
+                          ₹50 Refund: {s.refundStatus}
+                        </div>
+                      )}
+                    </div>
                   </div>
+                  {s.timeline.length > 0 && (
+                    <div className="border-t border-[var(--border)] pt-2 space-y-1">
+                      {s.timeline.map((event, index) => (
+                        <div key={`${s.id}-${index}`} className="flex gap-2 text-[11px]">
+                          <span className="shrink-0 font-mono-num text-[var(--text-secondary)]">{event.time}</span>
+                          <span className="font-medium text-[var(--text-primary)]">{event.label}</span>
+                          {event.detail && <span className="text-[var(--text-secondary)]">· {event.detail}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
