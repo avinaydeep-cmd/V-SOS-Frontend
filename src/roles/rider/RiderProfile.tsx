@@ -109,9 +109,9 @@ export const RiderProfile: React.FC = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* Left: Account, Theme, Permissions, Language */}
-      <div className="lg:col-span-6 space-y-4">
+    <div className="grid grid-cols-1 gap-4">
+      {/* Account, Theme, Permissions, Language */}
+      <div className="space-y-4">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -303,8 +303,8 @@ export const RiderProfile: React.FC = () => {
         </div>
       </div>
 
-      {/* Right: Support Chat & Tickets */}
-      <div className="lg:col-span-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm flex flex-col justify-between space-y-4">
+      {/* Support Chat & Tickets */}
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm flex flex-col justify-between space-y-4">
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

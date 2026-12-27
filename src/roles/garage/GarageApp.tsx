@@ -18,7 +18,7 @@ import {
 import { useAppState } from '../../context/AppStateContext';
 import { HYDERABAD_AREAS } from '../../data/seedData';
 import { RequestedSpare, SOSStatus } from '../../types/bikesos';
-import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
+import { DesktopSidebarShell, DesktopNavGroup } from '../../components/desktop/DesktopSidebarShell';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { HyderabadMap } from '../../components/maps/HyderabadMap';
 import { BranchCapacitySettings } from '../../components/partner/BranchCapacitySettings';
@@ -26,8 +26,17 @@ import { BranchScheduleSettings } from '../../components/partner/BranchScheduleS
 import { BranchServiceCatalogSettings } from '../../components/partner/BranchServiceCatalogSettings';
 import { BranchSpareInventorySettings } from '../../components/partner/BranchSpareInventorySettings';
 
-type GarageTab = 'dashboard' | 'sos' | 'bookings' | 'customers' | 'profile';
-type GarageProfileSub = 'mechanics' | 'services' | 'spares' | 'subscription' | 'register' | 'settings';
+type GarageSection =
+  | 'dashboard'
+  | 'sos'
+  | 'bookings'
+  | 'customers'
+  | 'mechanics'
+  | 'services'
+  | 'spares'
+  | 'subscription'
+  | 'register'
+  | 'settings';
 const DEMO_PLAN_IDS: Record<string, string> = {
   GARAGE_LAUNCH_49_MO: 'garage_launch_49',
   GARAGE_STD_499_MO: 'garage_monthly_499',
@@ -68,8 +77,7 @@ export const GarageApp: React.FC = () => {
   const garages = outlets.filter((o) => o.type === 'garage');
   const garage = garages.find((g) => g.id === activeGarageId) || garages[0];
 
-  const [tab, setTab] = useState<GarageTab>('dashboard');
-  const [profileSub, setProfileSub] = useState<GarageProfileSub>('mechanics');
+  const [section, setSection] = useState<GarageSection>('dashboard');
   const [selectedMechForSOS, setSelectedMechForSOS] = useState('');
   const [newMechName, setNewMechName] = useState('');
   const [newMechPhone, setNewMechPhone] = useState('');
@@ -153,18 +161,52 @@ export const GarageApp: React.FC = () => {
     setRegName('');
   };
 
-  const navItems: MobileNavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  const pendingBookingsCount = garageBookings.filter((b) => b.status === 'pending').length;
+  const navGroups: DesktopNavGroup[] = [
     {
-      id: 'sos',
-      label: 'SOS',
-      icon: AlertTriangle,
-      badge: incomingSOS.length + activeSOS.length || undefined,
+      label: 'Workshop Operations',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        {
+          id: 'sos',
+          label: 'Live SOS Dispatch',
+          icon: AlertTriangle,
+          badge: incomingSOS.length + activeSOS.length || undefined,
+        },
+        {
+          id: 'bookings',
+          label: 'Service Bookings',
+          icon: Calendar,
+          badge: pendingBookingsCount || undefined,
+        },
+        { id: 'customers', label: 'Customers & Reviews', icon: UserCheck },
+      ],
     },
-    { id: 'bookings', label: 'Bookings', icon: Calendar, badge: garageBookings.filter((b) => b.status === 'pending').length || undefined },
-    { id: 'customers', label: 'Customers', icon: UserCheck },
-    { id: 'profile', label: 'Profile', icon: User },
+    {
+      label: 'Workshop Setup',
+      items: [
+        { id: 'mechanics', label: `Mechanics (${garageMechs.length})`, icon: Users },
+        { id: 'services', label: 'Service Catalog', icon: Wrench },
+        { id: 'spares', label: 'Spare Inventory', icon: ShoppingBag },
+        { id: 'subscription', label: 'Subscription & Billing', icon: CreditCard },
+        { id: 'register', label: 'Register New Branch', icon: UserPlus },
+        { id: 'settings', label: 'Schedule & Settings', icon: User },
+      ],
+    },
   ];
+
+  const sectionMeta: Record<GarageSection, { title: string; subtitle: string }> = {
+    dashboard: { title: `${garage.name} — Dashboard`, subtitle: `Garage Partner · ${garage.area}` },
+    sos: { title: 'Live SOS Dispatch', subtitle: `${incomingSOS.length} incoming · ${activeSOS.length} active` },
+    bookings: { title: 'Service Bookings', subtitle: `${pendingBookingsCount} pending confirmation` },
+    customers: { title: 'Customers & Quality Feedback', subtitle: `${garage.reviewCount} reviews · ${garage.rating.toFixed(1)}★` },
+    mechanics: { title: 'Workshop Mechanics', subtitle: `${garageMechs.filter((m) => m.status === 'available').length} of ${garageMechs.length} available` },
+    services: { title: 'Service Catalog', subtitle: 'Manage workshop services, pricing, and duration' },
+    spares: { title: 'Spare Parts Inventory', subtitle: 'Manage branch spare stock & rider holds' },
+    subscription: { title: 'Subscription & Invoices', subtitle: `Current plan: ${garage.subscriptionPlan.replace(/_/g, ' ')}` },
+    register: { title: 'Register New Branch', subtitle: 'Submit an additional workshop for Admin verification' },
+    settings: { title: 'Schedule, Capacity & Settings', subtitle: 'Weekly operating hours, slot capacity & availability' },
+  };
 
   const renderIncomingAndActiveSOS = () => (
     <div className="space-y-4">
@@ -347,17 +389,49 @@ export const GarageApp: React.FC = () => {
   );
 
   return (
-    <MobileAppShell
-      title={garage.name}
-      subtitle={`Garage Partner · ${garage.area}`}
-      navItems={navItems}
-      activeTab={tab}
-      onTabChange={(t) => {
-        setTab(t as GarageTab);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }}
+    <DesktopSidebarShell
+      portalName="Garage Console"
+      title={sectionMeta[section].title}
+      subtitle={sectionMeta[section].subtitle}
+      navGroups={navGroups}
+      activeId={section}
+      onSelect={(id) => setSection(id as GarageSection)}
+      sidebarContext={
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)]/70 p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-[var(--text-primary)] truncate">{garage.name}</span>
+            <span
+              className={`shrink-0 font-bold ${
+                garage.verificationStatus === 'approved'
+                  ? 'text-[var(--success)]'
+                  : 'text-[var(--warning)]'
+              }`}
+            >
+              {garage.verificationStatus.toUpperCase()}
+            </span>
+          </div>
+          <div className="text-[10px] text-[var(--text-secondary)] truncate">
+            {garage.area} · {garage.rating.toFixed(1)}★ ({garage.reviewCount})
+          </div>
+        </div>
+      }
+      headerActions={
+        <button
+          type="button"
+          disabled={garage.verificationStatus !== 'approved'}
+          onClick={() => toggleGarageSOS(garage.id)}
+          className={`flex items-center gap-1.5 rounded-xl px-3 h-9 text-xs font-bold transition-colors disabled:opacity-45 ${
+            garage.sosEnabled
+              ? 'bg-[var(--success)] text-white shadow-sm'
+              : 'bg-[var(--surface-secondary)] border border-[var(--border)] text-[var(--text-secondary)]'
+          }`}
+        >
+          <Power className="w-3.5 h-3.5" />
+          <span>{garage.sosEnabled ? '24/7 SOS ON' : '24/7 SOS OFF'}</span>
+        </button>
+      }
     >
-      <div className="px-3.5 sm:px-5 py-4 space-y-5">
+      <div className="space-y-5">
         {/* Prominent 24/7 SOS Status Banner */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
           <div>
@@ -400,8 +474,8 @@ export const GarageApp: React.FC = () => {
           </button>
         </div>
 
-        {/* DASHBOARD TAB */}
-        {tab === 'dashboard' && (
+        {/* DASHBOARD */}
+        {section === 'dashboard' && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
@@ -429,8 +503,8 @@ export const GarageApp: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <button
                 type="button"
-                onClick={() => setTab('bookings')}
-                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm"
+                onClick={() => setSection('bookings')}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm hover:border-[var(--primary)]/40 transition-colors"
               >
                 <div className="text-xs font-semibold text-[var(--primary)]">Service Bookings</div>
                 <div className="font-display text-base font-bold text-[var(--text-primary)] mt-1">
@@ -443,11 +517,8 @@ export const GarageApp: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => {
-                  setProfileSub('mechanics');
-                  setTab('profile');
-                }}
-                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm"
+                onClick={() => setSection('mechanics')}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm hover:border-[var(--primary)]/40 transition-colors"
               >
                 <div className="text-xs font-semibold text-[var(--success)]">Workshop Roster</div>
                 <div className="font-display text-base font-bold text-[var(--text-primary)] mt-1">
@@ -461,8 +532,8 @@ export const GarageApp: React.FC = () => {
           </div>
         )}
 
-        {/* SOS TAB */}
-        {tab === 'sos' && (
+        {/* SOS */}
+        {section === 'sos' && (
           <div className="space-y-4">
             {renderIncomingAndActiveSOS()}
             {incomingSOS.length === 0 && activeSOS.length === 0 && (
@@ -481,8 +552,8 @@ export const GarageApp: React.FC = () => {
           </div>
         )}
 
-        {/* BOOKINGS TAB */}
-        {tab === 'bookings' && (
+        {/* BOOKINGS */}
+        {section === 'bookings' && (
           <div className="space-y-3">
             {garageBookings.length === 0 ? (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-xs text-[var(--text-secondary)]">
@@ -628,8 +699,8 @@ export const GarageApp: React.FC = () => {
           </div>
         )}
 
-        {/* CUSTOMERS TAB */}
-        {tab === 'customers' && (
+        {/* CUSTOMERS */}
+        {section === 'customers' && (
           <div className="space-y-4">
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
               <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
@@ -662,34 +733,7 @@ export const GarageApp: React.FC = () => {
           </div>
         )}
 
-        {/* PROFILE TAB (Mechanics, Services, Subscription, Register, Settings) */}
-        {tab === 'profile' && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-1 overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
-              {[
-                { id: 'mechanics', label: `Mechanics (${garageMechs.length})`, icon: Users },
-                { id: 'services', label: 'Services', icon: Wrench },
-                { id: 'spares', label: 'Spare Stock', icon: ShoppingBag },
-                { id: 'subscription', label: 'Subscription', icon: CreditCard },
-                { id: 'register', label: 'Register New', icon: UserPlus },
-                { id: 'settings', label: 'Settings', icon: Wrench },
-              ].map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setProfileSub(s.id as GarageProfileSub)}
-                  className={`flex-1 rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap min-h-[40px] ${
-                    profileSub === s.id
-                      ? 'bg-[var(--primary)] text-white'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-
-            {profileSub === 'services' && (
+            {section === 'services' && (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
                 <BranchServiceCatalogSettings
                   services={garage.serviceCatalog || []}
@@ -701,7 +745,7 @@ export const GarageApp: React.FC = () => {
               </div>
             )}
 
-            {profileSub === 'spares' && (
+            {section === 'spares' && (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
                 {demoMode ? (
                   <p className="text-xs text-[var(--text-secondary)]">Live inventory management is available after signing in to a partner account.</p>
@@ -711,7 +755,7 @@ export const GarageApp: React.FC = () => {
               </div>
             )}
 
-            {profileSub === 'mechanics' && (
+            {section === 'mechanics' && (
               <div className="space-y-4">
                 <form
                   onSubmit={async (e) => {
@@ -815,7 +859,7 @@ export const GarageApp: React.FC = () => {
               </div>
             )}
 
-            {profileSub === 'subscription' && (
+            {section === 'subscription' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {subscriptionPlans
@@ -903,7 +947,7 @@ export const GarageApp: React.FC = () => {
               </div>
             )}
 
-            {profileSub === 'register' && (
+            {section === 'register' && (
               <form
                 onSubmit={handleRegisterGarage}
                 className="max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4"
@@ -975,7 +1019,7 @@ export const GarageApp: React.FC = () => {
               </form>
             )}
 
-            {profileSub === 'settings' && (
+            {section === 'settings' && (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4">
                 {demoMode && (
                   <div>
@@ -1048,9 +1092,7 @@ export const GarageApp: React.FC = () => {
                 </button>
               </div>
             )}
-          </div>
-        )}
       </div>
-    </MobileAppShell>
+    </DesktopSidebarShell>
   );
 };

@@ -371,7 +371,7 @@ export const RiderServiceModule: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               {filteredOutlets.map(({ outlet, straight, road }) => (
                 <div
                   key={outlet.id}

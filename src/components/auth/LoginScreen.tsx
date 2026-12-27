@@ -54,7 +54,7 @@ export const LoginScreen: React.FC = () => {
   const [registerRole, setRegisterRole] = useState<'rider' | 'garage' | 'manager'>('rider');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [countryCode, setCountryCode] = useState('+91');
-  const [phone, setPhone] = useState('9121088220');
+  const [phone, setPhone] = useState('');
   const [fullName, setFullName] = useState('');
   const [businessName, setBusinessName] = useState('');
   const [brandName, setBrandName] = useState('Honda');
@@ -245,60 +245,83 @@ export const LoginScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)] flex flex-col justify-between pt-safe pb-safe">
-      <div className="mx-auto w-full max-w-md lg:max-w-5xl px-4 py-6 sm:px-6 flex-1 flex flex-col justify-center">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left / Top: Brand & Studio Motorcycle Hero */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35 }}
-            className="lg:col-span-6 flex flex-col justify-between rounded-3xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden shadow-sm"
-          >
-            <div className="p-5 sm:p-6 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary)] text-xs font-bold text-white shadow-sm">
+    <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)] flex flex-col justify-center pt-safe pb-safe px-4 py-6 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-md lg:max-w-5xl">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+          className="grid grid-cols-1 lg:grid-cols-12 rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-[0_20px_50px_rgba(17,21,27,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)] overflow-hidden"
+        >
+          {/* Left / Top: Full-Bleed Motorcycle Showcase Panel */}
+          <div className="lg:col-span-6 relative min-h-[220px] sm:min-h-[260px] lg:min-h-[620px] bg-[#14181F] flex flex-col justify-between overflow-hidden">
+            <SmartImage
+              src={IMAGES.loginHero}
+              alt="BIKE SOS studio motorcycle"
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#11151B]/85 via-[#11151B]/25 to-[#11151B]/95" />
+
+            {/* Top Brand Overlay */}
+            <div className="relative z-10 p-5 sm:p-7 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#D92732] to-[#A91F29] text-xs font-bold text-white shadow-lg shadow-black/30">
                   SOS
                 </span>
                 <div>
-                  <div className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)]">
+                  <div className="font-display text-lg font-bold tracking-tight text-white">
                     BIKE SOS
                   </div>
-                  <div className="text-[11px] text-[var(--text-secondary)]">
+                  <div className="text-[11px] font-medium text-white/75">
                     Hyderabad Roadside &amp; Service Network
                   </div>
                 </div>
               </div>
-              <div className="w-40">
+              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 backdrop-blur-md px-3 py-1 text-[11px] font-semibold text-white/90">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#35B982]" />
+                24/7 Live Network
+              </span>
+            </div>
+
+            {/* Bottom Value Proposition Overlay */}
+            <div className="relative z-10 p-5 sm:p-7 space-y-3">
+              <div>
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-snug">
+                  One Tap. Help Is On The Way.
+                </h2>
+                <p className="text-xs sm:text-sm text-white/80 mt-1 max-w-md">
+                  Instant roadside rescue, scheduled servicing, and branch operations across Hyderabad.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {[
+                  '30s SOS Dispatch',
+                  'Authorised Showrooms & Garages',
+                  '₹50 Refundable Fee',
+                ].map((pill) => (
+                  <span
+                    key={pill}
+                    className="rounded-lg border border-white/15 bg-white/10 backdrop-blur-md px-2.5 py-1 text-[11px] font-medium text-white/95"
+                  >
+                    {pill}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Right / Bottom: Clean Authentication Panel */}
+          <div className="lg:col-span-6 p-6 sm:p-8 lg:p-10 flex flex-col justify-between bg-[var(--surface)]">
+            <div>
+              {/* Top Utility Row: Portal Label + Theme Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--primary)]" />
+                  <span>Secure Sign In</span>
+                </div>
                 <ThemeSwitcherControl compact />
               </div>
-            </div>
 
-            <div className="relative h-48 sm:h-64 lg:h-72 bg-[var(--surface-secondary)]">
-              <SmartImage
-                src={IMAGES.loginHero}
-                alt="BIKE SOS studio motorcycle"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-4 text-white">
-                <p className="font-display text-sm font-semibold">
-                  One Tap. Help Is On The Way.
-                </p>
-                <p className="text-[11px] opacity-85">
-                  30s SOS dispatch · ₹50 refundable fee · Authorised showrooms &amp; garages
-                </p>
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Right / Bottom: Password + OTP Login Card */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.38, delay: 0.05 }}
-            className="lg:col-span-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 shadow-sm flex flex-col justify-between"
-          >
-            <div>
               {authMethod === 'otp' && step === 'otp' && (
                 <button
                   type="button"
@@ -306,14 +329,14 @@ export const LoginScreen: React.FC = () => {
                     setStep('phone');
                     setErrorMsg(null);
                   }}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] mb-4 min-h-[44px]"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] mb-3 min-h-[36px]"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Change number</span>
                 </button>
               )}
 
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--text-primary)] text-balance">
+              <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-[var(--text-primary)] text-balance">
                 {passwordAction === 'forgot'
                   ? forgotStep === 'phone'
                     ? 'Reset your password'
@@ -328,14 +351,16 @@ export const LoginScreen: React.FC = () => {
                           : 'Create Rider account'
                       : 'Welcome back'}
               </h1>
-              <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
+              <p className="mt-1.5 text-sm text-[var(--text-secondary)] leading-relaxed">
                 {passwordAction === 'forgot'
                   ? forgotStep === 'phone'
-                    ? 'Enter the mobile number linked to your account. We will send a verification code if it is registered.'
-                    : `Enter the code sent to ${countryCode} ${phone} and choose a new password.`
+                    ? 'Enter your registered mobile number to receive a one-time reset code.'
+                    : `Enter the code sent to ${countryCode} ${phone} and set a new password.`
                   : authMethod === 'otp' && step === 'otp'
-                    ? `Enter the OTP sent to ${countryCode} ${phone}`
-                    : 'All 5 roles (Rider, Garage, Manager, Supervisor, Admin) sign in here with mobile & password or OTP.'}
+                    ? `Enter the 6-digit verification code sent to ${countryCode} ${phone}.`
+                    : authMethod === 'password' && passwordAction === 'register'
+                      ? 'Set up your account to access BIKE SOS services and operations.'
+                      : 'Sign in with your registered mobile number to continue.'}
               </p>
 
               {/* Auth Method Segmented Control */}
@@ -734,9 +759,27 @@ export const LoginScreen: React.FC = () => {
                   )}
 
                   <div>
-                    <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                      Password
-                    </label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                        Password
+                      </label>
+                      {passwordAction === 'login' && !demoMode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPasswordAction('forgot');
+                            setForgotStep('phone');
+                            setResetOtp('');
+                            setResetOtpHint(undefined);
+                            setErrorMsg(null);
+                            setNoticeMsg(null);
+                          }}
+                          className="text-xs font-semibold text-[var(--primary)] hover:underline"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
                     <div className="relative">
                       <Lock className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
@@ -745,8 +788,8 @@ export const LoginScreen: React.FC = () => {
                         minLength={6}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder={passwordAction === 'register' ? 'Create password (min 6 chars)' : 'Enter password'}
-                        className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] pl-10 pr-11 text-sm text-[var(--text-primary)] focus:border-[var(--primary)] focus:bg-[var(--surface)] focus:outline-none"
+                        placeholder={passwordAction === 'register' ? 'Create password (min 6 chars)' : 'Enter your password'}
+                        className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] pl-10 pr-11 text-sm text-[var(--text-primary)] focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/15 focus:bg-[var(--surface)] focus:outline-none transition-all"
                       />
                       <button
                         type="button"
@@ -774,40 +817,33 @@ export const LoginScreen: React.FC = () => {
                           : registerRole === 'manager'
                             ? 'Register Showroom Manager'
                             : 'Create Rider Account'
-                        : 'Sign In with Password'}
+                        : 'Sign In'}
                   </button>
 
-                  {passwordAction === 'login' && !demoMode && (
-                    <div className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPasswordAction('forgot');
-                          setForgotStep('phone');
-                          setResetOtp('');
-                          setResetOtpHint(undefined);
-                          setErrorMsg(null);
-                          setNoticeMsg(null);
-                        }}
-                        className="text-xs font-medium text-[var(--primary)] hover:underline min-h-[36px] px-2"
-                      >
-                        Forgot password?
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="text-center">
+                  <div className="text-center pt-1">
                     <button
                       type="button"
                       onClick={() => {
                         setPasswordAction((m) => (m === 'login' ? 'register' : 'login'));
                         setErrorMsg(null);
                       }}
-                      className="text-xs font-medium text-[var(--primary)] hover:underline min-h-[40px] px-2"
+                      className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--primary)] transition-colors min-h-[36px] px-2"
                     >
-                      {passwordAction === 'login'
-                        ? 'New Rider, Garage, or Showroom? Register here'
-                        : 'Already have an account? Sign in'}
+                      {passwordAction === 'login' ? (
+                        <>
+                          New to BIKE SOS?{' '}
+                          <span className="font-semibold text-[var(--primary)] hover:underline">
+                            Create an account
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          Already have an account?{' '}
+                          <span className="font-semibold text-[var(--primary)] hover:underline">
+                            Sign in
+                          </span>
+                        </>
+                      )}
                     </button>
                   </div>
                 </form>
@@ -953,8 +989,8 @@ export const LoginScreen: React.FC = () => {
                 .
               </p>
             </div>
-          </motion.div>
-        </div>
+          </div>
+        </motion.div>
       </div>
 
       {/* Demo Account Selector Bottom Sheet (Server-enforced Demo Auth) */}

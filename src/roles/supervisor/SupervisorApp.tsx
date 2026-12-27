@@ -12,7 +12,7 @@ import {
 import { useAppState } from '../../context/AppStateContext';
 import { SERVICE_TYPES } from '../../data/seedData';
 import { BookingStatus } from '../../types/bikesos';
-import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
+import { DesktopSidebarShell, DesktopNavGroup } from '../../components/desktop/DesktopSidebarShell';
 import { BottomSheet } from '../../components/mobile/BottomSheet';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 
@@ -177,26 +177,48 @@ export const SupervisorApp: React.FC = () => {
     }
   };
 
-  const navItems: MobileNavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'my_jobs', label: 'My Jobs', icon: ClipboardCheck, badge: myJobs.length || undefined },
-    { id: 'mechanics', label: 'Mechanics', icon: Users },
-    { id: 'walk_ins', label: 'Walk-ins', icon: Wrench },
-    { id: 'profile', label: 'Profile', icon: User },
+  const navGroups: DesktopNavGroup[] = [
+    {
+      label: 'Service Bay',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'my_jobs', label: 'My Assigned Jobs', icon: ClipboardCheck, badge: myJobs.length || undefined },
+        { id: 'walk_ins', label: 'Walk-In Intake', icon: Wrench },
+        { id: 'mechanics', label: 'Bay Mechanics', icon: Users },
+      ],
+    },
+    {
+      label: 'Account',
+      items: [{ id: 'profile', label: 'History & Profile', icon: User }],
+    },
   ];
 
+  const tabMeta: Record<SupTab, { title: string; subtitle: string }> = {
+    dashboard: { title: `${supervisor.name} — Bay Dashboard`, subtitle: `Supervisor · ${branch.name}` },
+    my_jobs: { title: 'My Assigned Bay Jobs', subtitle: `${myJobs.length} active jobs in progress` },
+    walk_ins: { title: 'Walk-In Bay Intake', subtitle: 'Register walk-in customers & assign available mechanics' },
+    mechanics: { title: 'Bay Mechanics', subtitle: `${availableMechanics.length} of ${teamMechanics.length} mechanics available` },
+    profile: { title: 'Completed History & Settings', subtitle: `${completedJobs.length} completed jobs` },
+  };
+
   return (
-    <MobileAppShell
-      title={supervisor.name}
-      subtitle={`Supervisor · ${branch.name}`}
-      navItems={navItems}
-      activeTab={tab}
-      onTabChange={(t) => {
-        setTab(t as SupTab);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }}
+    <DesktopSidebarShell
+      portalName="Bay Supervisor"
+      title={tabMeta[tab].title}
+      subtitle={tabMeta[tab].subtitle}
+      navGroups={navGroups}
+      activeId={tab}
+      onSelect={(t) => setTab(t as SupTab)}
+      sidebarContext={
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)]/70 p-2.5 space-y-1">
+          <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{branch.name}</div>
+          <div className="text-[10px] text-[var(--text-secondary)]">
+            {myJobs.length} active · {availableMechanics.length} mechanics free
+          </div>
+        </div>
+      }
     >
-      <div className="px-3.5 sm:px-5 py-4 space-y-5">
+      <div className="space-y-5">
         {/* DASHBOARD TAB */}
         {tab === 'dashboard' && (
           <div className="space-y-4">
@@ -717,6 +739,6 @@ export const SupervisorApp: React.FC = () => {
           </div>
         )}
       </BottomSheet>
-    </MobileAppShell>
+    </DesktopSidebarShell>
   );
 };

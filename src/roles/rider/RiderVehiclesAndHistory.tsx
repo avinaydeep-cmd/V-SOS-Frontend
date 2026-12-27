@@ -250,7 +250,7 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
 
       {/* REMINDERS TAB */}
       {tab === 'reminders' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4">
           {vehicles.map((v: Vehicle) => {
             const kmLeft = v.nextServiceDueOdo - v.odometer;
             const isDueSoon = kmLeft <= 300;
@@ -378,7 +378,7 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
           {showAddForm && (
             <form
               onSubmit={handleAddVehicle}
-              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs"
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm grid grid-cols-1 gap-3 text-xs"
             >
               <div>
                 <label className="block text-[var(--text-secondary)] font-medium mb-1">Brand</label>
@@ -452,7 +452,7 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
             </form>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4">
             {vehicles.map((v) => (
               <div
                 key={v.id}

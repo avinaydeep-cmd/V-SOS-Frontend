@@ -213,10 +213,10 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
               </div>
             </div>
 
-            {/* HERO GRID: SOS Circle + Vehicle Showcase */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* HERO STACK: SOS Circle + Vehicle Showcase */}
+            <div className="grid grid-cols-1 gap-4 items-stretch">
               {/* Dominant Circular Gradient SOS Hero */}
-              <div className="lg:col-span-7 flex flex-col items-center justify-center text-center rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 shadow-sm">
+              <div className="flex flex-col items-center justify-center text-center rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
                 <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--text-primary)] text-balance">
                   Need roadside help?
                 </h1>
@@ -251,7 +251,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
               </div>
 
               {/* Selected Vehicle 3D Showcase + Switcher */}
-              <div className="lg:col-span-5 flex flex-col justify-between rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm">
+              <div className="flex flex-col justify-between rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm">
                 {selectedVehicle ? (
                   <>
                     <div className="flex items-start justify-between gap-2 mb-3">
@@ -350,7 +350,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
             </div>
 
             {/* 4 Ecosystem Quick Shortcuts: Service, Buy, Spares, Sell */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               {[
                 {
                   label: t.serviceAction,
@@ -412,7 +412,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
             </div>
 
             {/* AI Bike Doctor + Upcoming Service Reminder */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <button
                 type="button"
                 onClick={() => {
@@ -486,7 +486,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
                   {nearbySOSGarages.length} Online Now
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 gap-2.5">
                 {nearbySOSGarages.slice(0, 4).map(({ outlet, dist }) => (
                   <button
                     key={outlet.id}
@@ -556,7 +556,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
             </div>
 
             {/* Popular Spare Parts & Recent Service History */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">

@@ -206,9 +206,9 @@ export const RiderBikeDoctor: React.FC<{ onTriggerSOS: (issue: string) => void; 
   const nearbySOSCount = outlets.filter((o) => o.type === 'garage' && o.sosEnabled && o.isVerified).length;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* Left: Interactive 3D Engine Explorer */}
-      <div className="lg:col-span-5 space-y-4">
+    <div className="grid grid-cols-1 gap-4">
+      {/* Top: Interactive 3D Engine Explorer */}
+      <div className="space-y-4">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div>
@@ -275,8 +275,8 @@ export const RiderBikeDoctor: React.FC<{ onTriggerSOS: (issue: string) => void; 
         </div>
       </div>
 
-      {/* Right: Diagnostic Chat */}
-      <div className="lg:col-span-7 flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden min-h-[440px] max-h-[580px]">
+      {/* Bottom: Diagnostic Chat */}
+      <div className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden min-h-[420px] max-h-[560px]">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--primary)]" />

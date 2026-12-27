@@ -25,15 +25,23 @@ import {
 import { useAppState } from '../../context/AppStateContext';
 import { useTheme } from '../../context/ThemeContext';
 import { RequestedSpare } from '../../types/bikesos';
-import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
+import { DesktopSidebarShell, DesktopNavGroup } from '../../components/desktop/DesktopSidebarShell';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { BranchCapacitySettings } from '../../components/partner/BranchCapacitySettings';
 import { BranchScheduleSettings } from '../../components/partner/BranchScheduleSettings';
 import { BranchServiceCatalogSettings } from '../../components/partner/BranchServiceCatalogSettings';
 import { BranchSpareInventorySettings } from '../../components/partner/BranchSpareInventorySettings';
 
-type ManagerTab = 'overview' | 'jobs' | 'team' | 'branches' | 'profile';
-type ProfileSub = 'subscription' | 'reports' | 'services' | 'spares' | 'settings';
+type ManagerSection =
+  | 'overview'
+  | 'jobs'
+  | 'team'
+  | 'branches'
+  | 'services'
+  | 'spares'
+  | 'subscription'
+  | 'reports'
+  | 'settings';
 
 export const ManagerApp: React.FC = () => {
   const {
@@ -65,8 +73,7 @@ export const ManagerApp: React.FC = () => {
   const showrooms = outlets.filter((o) => o.type === 'showroom' && !o.isCallOnly);
   const branch = showrooms.find((s) => s.id === activeShowroomId) || showrooms[0];
 
-  const [tab, setTab] = useState<ManagerTab>('overview');
-  const [profileSub, setProfileSub] = useState<ProfileSub>('subscription');
+  const [section, setSection] = useState<ManagerSection>('overview');
   const [branchLogTab, setBranchLogTab] = useState<'branches' | 'customers' | 'history'>('branches');
   const [billingCadence, setBillingCadence] = useState<'Monthly' | 'Yearly'>('Monthly');
   const [newSupName, setNewSupName] = useState('');
@@ -164,49 +171,77 @@ export const ManagerApp: React.FC = () => {
     }))
     .sort((a, b) => b.jobs - a.jobs);
 
-  const navItems: MobileNavItem[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'jobs', label: 'Jobs', icon: ClipboardList, badge: pendingBookings.length || undefined },
-    { id: 'team', label: 'Team', icon: Users },
-    { id: 'branches', label: 'Branches', icon: Building2 },
-    { id: 'profile', label: 'Profile', icon: User },
+  const navGroups: DesktopNavGroup[] = [
+    {
+      label: 'Showroom Operations',
+      items: [
+        { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+        { id: 'jobs', label: 'Bookings & Assign', icon: ClipboardList, badge: pendingBookings.length || undefined },
+        { id: 'team', label: 'Supervisors & Team', icon: Users },
+        { id: 'branches', label: 'Branches & History', icon: Building2 },
+      ],
+    },
+    {
+      label: 'Catalog & Billing',
+      items: [
+        { id: 'services', label: 'Service Catalog', icon: Settings },
+        { id: 'spares', label: 'Spare Inventory', icon: ShoppingBag },
+        { id: 'subscription', label: 'Subscription & Invoices', icon: CreditCard },
+        { id: 'reports', label: 'Monthly Reports', icon: FileBarChart },
+        { id: 'settings', label: 'Schedule & Settings', icon: User },
+      ],
+    },
   ];
 
-  return (
-    <MobileAppShell
-      title={branch.name}
-      subtitle={`${branch.brand} Showroom · ${branch.area}`}
-      navItems={navItems}
-      activeTab={tab}
-      onTabChange={(t) => {
-        setTab(t as ManagerTab);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }}
-    >
-      <div className="px-3.5 sm:px-5 py-4 space-y-5">
-        {/* Branch Context Selector (useful for multi-branch managers) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Building2 className="w-4 h-4 text-[var(--primary)] shrink-0" />
-            <select
-              value={branch.id}
-              onChange={(e) => setActiveShowroomId(e.target.value)}
-              className="flex-1 h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs font-bold text-[var(--text-primary)] truncate"
-            >
-              {showrooms.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.area})
-                </option>
-              ))}
-            </select>
-          </div>
-          <span className="font-mono-num text-xs font-bold text-[var(--success)] shrink-0">
-            ₹{monthlyBranchTotal.toLocaleString('en-IN')}/mo
-          </span>
-        </div>
+  const sectionMeta: Record<ManagerSection, { title: string; subtitle: string }> = {
+    overview: { title: `${branch.name} — Overview`, subtitle: `${branch.brand} Showroom · ${branch.area}` },
+    jobs: { title: 'Bookings & Supervisor Assignment', subtitle: `${pendingBookings.length} pending assignment · ${activeJobs.length} active in bay` },
+    team: { title: 'Supervisors & Bay Team', subtitle: `${branchSupervisors.length} supervisors configured` },
+    branches: { title: 'Branches, Customers & History', subtitle: `${showrooms.length} authorised showroom branch(es)` },
+    services: { title: 'Showroom Service Catalog', subtitle: 'Manage active branch service packages & pricing' },
+    spares: { title: 'Showroom Spare Inventory', subtitle: 'Manage genuine spares stock & rider holds' },
+    subscription: { title: 'Subscription & Branch Invoices', subtitle: `Estimated total: ₹${monthlyBranchTotal.toLocaleString('en-IN')}/mo` },
+    reports: { title: 'Monthly Volume Reports', subtitle: `${monthlyBranchBookings.length} bookings this month` },
+    settings: { title: 'Schedule, Capacity & Settings', subtitle: 'Operating hours, bay slot capacity & theme' },
+  };
 
-        {/* OVERVIEW TAB */}
-        {tab === 'overview' && (
+  return (
+    <DesktopSidebarShell
+      portalName="Showroom Manager"
+      title={sectionMeta[section].title}
+      subtitle={sectionMeta[section].subtitle}
+      navGroups={navGroups}
+      activeId={section}
+      onSelect={(id) => setSection(id as ManagerSection)}
+      sidebarContext={
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)]/70 p-2.5 space-y-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            Active Showroom
+          </div>
+          <select
+            aria-label="Select showroom branch"
+            value={branch.id}
+            onChange={(e) => setActiveShowroomId(e.target.value)}
+            className="w-full h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-semibold text-[var(--text-primary)] truncate"
+          >
+            {showrooms.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.area})
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center justify-between text-[10px] font-mono-num">
+            <span className="text-[var(--text-secondary)]">{branch.brand}</span>
+            <span className="font-bold text-[var(--success)]">
+              ₹{monthlyBranchTotal.toLocaleString('en-IN')}/mo
+            </span>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        {/* OVERVIEW */}
+        {section === 'overview' && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {[
@@ -236,7 +271,7 @@ export const ManagerApp: React.FC = () => {
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setTab('jobs')}
+                  onClick={() => setSection('jobs')}
                   className="text-xs font-semibold text-[var(--primary)]"
                 >
                   Manage All →
@@ -306,8 +341,8 @@ export const ManagerApp: React.FC = () => {
           </div>
         )}
 
-        {/* JOBS & SPARES Q&A TAB */}
-        {tab === 'jobs' && (
+        {/* JOBS & SPARES Q&A */}
+        {section === 'jobs' && (
           <div className="space-y-4">
             {branchBookings.map((bk) => (
               <div
@@ -412,8 +447,8 @@ export const ManagerApp: React.FC = () => {
           </div>
         )}
 
-        {/* TEAM / SUPERVISORS TAB */}
-        {tab === 'team' && (
+        {/* TEAM / SUPERVISORS */}
+        {section === 'team' && (
           <div className="space-y-4">
             <form
               onSubmit={async (e) => {
@@ -568,8 +603,8 @@ export const ManagerApp: React.FC = () => {
           </div>
         )}
 
-        {/* BRANCHES & CUSTOMER LOGS TAB */}
-        {tab === 'branches' && (
+        {/* BRANCHES & CUSTOMER LOGS */}
+        {section === 'branches' && (
           <div className="space-y-4">
             <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
               {[
@@ -676,33 +711,7 @@ export const ManagerApp: React.FC = () => {
           </div>
         )}
 
-        {/* PROFILE TAB (Subscription, Reports, Services, Settings, Theme, Logout) */}
-        {tab === 'profile' && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-1 overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
-              {[
-                { id: 'subscription', label: 'Subscription', icon: CreditCard },
-                { id: 'reports', label: 'Reports', icon: FileBarChart },
-                { id: 'services', label: 'Services', icon: Settings },
-                { id: 'spares', label: 'Spare Stock', icon: ShoppingBag },
-                { id: 'settings', label: 'Settings', icon: Settings },
-              ].map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setProfileSub(s.id as ProfileSub)}
-                  className={`flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold min-h-[40px] ${
-                    profileSub === s.id
-                      ? 'bg-[var(--primary)] text-white'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-
-            {profileSub === 'services' && (
+            {section === 'services' && (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
                 <BranchServiceCatalogSettings
                   services={branch.serviceCatalog || []}
@@ -714,7 +723,7 @@ export const ManagerApp: React.FC = () => {
               </div>
             )}
 
-            {profileSub === 'spares' && (
+            {section === 'spares' && (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
                 {demoMode ? (
                   <p className="text-xs text-[var(--text-secondary)]">Live inventory management is available after signing in to a partner account.</p>
@@ -724,7 +733,7 @@ export const ManagerApp: React.FC = () => {
               </div>
             )}
 
-            {profileSub === 'subscription' && (
+            {section === 'subscription' && (
               <div className="space-y-4">
                 <div className="flex items-center gap-2">
                   {(['Monthly', 'Yearly'] as const).map((cad) => (
@@ -856,7 +865,7 @@ export const ManagerApp: React.FC = () => {
               </div>
             )}
 
-            {profileSub === 'reports' && (
+            {section === 'reports' && (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4">
                 <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
                   Service Categories &amp; Monthly Volume
@@ -889,7 +898,7 @@ export const ManagerApp: React.FC = () => {
               </div>
             )}
 
-            {profileSub === 'settings' && (
+            {section === 'settings' && (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4 text-xs">
                 <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
                   Branch Settings &amp; Appearance
@@ -919,9 +928,7 @@ export const ManagerApp: React.FC = () => {
                 </button>
               </div>
             )}
-          </div>
-        )}
       </div>
-    </MobileAppShell>
+    </DesktopSidebarShell>
   );
 };

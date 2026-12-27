@@ -272,7 +272,7 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4">
             {approvedListings.map((bike) => {
               const isFav = favoriteListingIds.includes(bike.id);
               const isCompared = compareIds.includes(bike.id);
@@ -358,8 +358,8 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
 
       {/* SPARES TAB */}
       {subTab === 'spares' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-8 space-y-4">
+        <div className="grid grid-cols-1 gap-4">
+          <div className="space-y-4">
             <div className="relative">
               <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -371,9 +371,9 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               {filteredSpares.length === 0 && (
-                <p className="sm:col-span-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 text-xs text-[var(--text-secondary)]">
+                <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 text-xs text-[var(--text-secondary)]">
                   No matching spare parts are currently available from partner shops.
                 </p>
               )}
@@ -430,8 +430,8 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
             </div>
           </div>
 
-          <div className="lg:col-span-4">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3 lg:sticky lg:top-20">
+          <div>
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
                 <span className="font-display text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
                   <ShoppingBag className="w-4 h-4 text-[var(--primary)]" /> Spares Enquiry Bag
@@ -534,10 +534,10 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
 
       {/* SELL TAB */}
       {subTab === 'sell' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 gap-4">
           <form
             onSubmit={handleSellSubmit}
-            className="lg:col-span-7 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4"
+            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4"
           >
             <div>
               <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -707,7 +707,7 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
             )}
           </form>
 
-          <div className="lg:col-span-5 space-y-4">
+          <div className="space-y-4">
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
               <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
                 Your Submitted Listings ({myListings.length})

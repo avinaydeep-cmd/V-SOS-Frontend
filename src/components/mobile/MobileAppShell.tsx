@@ -104,15 +104,16 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
 
   return (
     <div
-      className="min-h-screen flex flex-col bg-[var(--background)] text-[var(--text-primary)] transition-colors duration-200"
+      className="min-h-screen w-full bg-[var(--surface-secondary)]/45 sm:py-0 text-[var(--text-primary)] transition-colors duration-200"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
+      <div className="min-h-screen mx-auto w-full max-w-lg flex flex-col bg-[var(--background)] sm:border-x sm:border-[var(--border)] sm:shadow-sm">
       {/* Compact Sticky Android Header */}
       {!hideHeader && (
         <header className="sticky top-0 z-30 pt-safe bg-[var(--surface)]/95 backdrop-blur-md border-b border-[var(--border)]">
-          <div className="mx-auto max-w-5xl h-14 px-3.5 sm:px-5 flex items-center justify-between gap-2">
+          <div className="h-14 px-3.5 sm:px-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)] text-white shadow-sm">
                 <span className="font-display text-xs font-bold tracking-tight">SOS</span>
@@ -195,7 +196,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
 
       {/* Offline / Network Error Banner */}
       {(!isOnline || syncError) && (
-        <div className="mx-auto w-full max-w-5xl px-3.5 pt-3">
+        <div className="w-full px-3.5 pt-3">
           <OfflineBanner
             offline={!isOnline}
             message={
@@ -209,15 +210,15 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
       )}
 
       {/* Main Content View */}
-      <main className="flex-1 w-full mx-auto max-w-5xl pb-24">{children}</main>
+      <main className="flex-1 w-full pb-24">{children}</main>
 
       {/* Native Android Bottom Navigation Bar (5 Tabs) */}
       <nav
         aria-label="Primary navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 pb-safe bg-[var(--surface)]/95 backdrop-blur-md border-t border-[var(--border)] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
+        className="fixed bottom-0 left-0 right-0 z-30 pointer-events-none"
       >
         <div
-          className="mx-auto max-w-5xl grid h-16"
+          className="pointer-events-auto mx-auto max-w-lg pb-safe bg-[var(--surface)]/95 backdrop-blur-md border-t sm:border-x border-[var(--border)] shadow-[0_-4px_20px_rgba(0,0,0,0.06)] grid h-16"
           style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))` }}
         >
           {navItems.map((item) => {
@@ -394,6 +395,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           </div>
         </div>
       </BottomSheet>
+      </div>
     </div>
   );
 };

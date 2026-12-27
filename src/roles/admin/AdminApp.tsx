@@ -1,19 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   Bot,
   Building2,
   Calendar,
   CheckCircle2,
-  ChevronRight,
   CreditCard,
   History,
   LayoutDashboard,
   LogOut,
   MapPin,
   Megaphone,
-  MoreHorizontal,
   Plus,
   Receipt,
   Settings,
@@ -25,17 +22,17 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { RefundStatus } from '../../types/bikesos';
-import { MobileAppShell, MobileNavItem } from '../../components/mobile/MobileAppShell';
+import { DesktopSidebarShell, DesktopNavGroup } from '../../components/desktop/DesktopSidebarShell';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { HyderabadMap } from '../../components/maps/HyderabadMap';
 import { SmartImage } from '../../components/common/SmartImage';
 import { AdminRiderDirectoryPage, apiClient } from '../../services/apiClient';
 import { AdminAIIntelligence, AdminOverviewCharts } from './AdminAIAndCharts';
 
-type AdminPrimaryTab = 'dashboard' | 'sos_ops' | 'partners' | 'bookings' | 'more';
-type AdminSubView =
-  | 'menu'
-  | 'riders'
+type AdminSection =
+  | 'dashboard'
+  | 'sos_ops'
+  | 'bookings'
   | 'garages'
   | 'showrooms'
   | 'branches'
@@ -43,6 +40,7 @@ type AdminSubView =
   | 'refunds'
   | 'complaints'
   | 'marketplace'
+  | 'riders'
   | 'reports'
   | 'team'
   | 'audit'
@@ -75,9 +73,7 @@ export const AdminApp: React.FC = () => {
     logout,
   } = useAppState();
 
-  const [tab, setTab] = useState<AdminPrimaryTab>('dashboard');
-  const [partnerSub, setPartnerSub] = useState<'garages' | 'showrooms'>('garages');
-  const [moreView, setMoreView] = useState<AdminSubView>('menu');
+  const [section, setSection] = useState<AdminSection>('dashboard');
   const [auditSearch, setAuditSearch] = useState('');
   const [promoTitle, setPromoTitle] = useState('');
   const [promoMsg, setPromoMsg] = useState('');
@@ -104,7 +100,7 @@ export const AdminApp: React.FC = () => {
   const [marketplaceModerationError, setMarketplaceModerationError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (moreView !== 'riders') return;
+    if (section !== 'riders') return;
     if (demoMode) {
       setRiderDirectory(null);
       setRiderDirectoryError('Rider directory data is unavailable in demo mode.');
@@ -136,7 +132,7 @@ export const AdminApp: React.FC = () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [demoMode, moreView, riderPage, riderSearch, riderDirectoryRetry]);
+  }, [demoMode, section, riderPage, riderSearch, riderDirectoryRetry]);
 
   const garages = outlets.filter((o) => o.type === 'garage');
   const activeSOSGarages = garages.filter((g) => g.sosEnabled && g.verificationStatus === 'approved');
@@ -204,12 +200,42 @@ export const AdminApp: React.FC = () => {
     ) +
     activeExtraSupervisors.reduce((sum, supervisor) => sum + monthlyEquivalent(supervisor.subscriptionPlanCode), 0);
 
-  const navItems: MobileNavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'sos_ops', label: 'SOS', icon: MapPin, badge: failedSOSCount || undefined },
-    { id: 'partners', label: 'Partners', icon: Wrench, badge: pendingGarages.length || undefined },
-    { id: 'bookings', label: 'Bookings', icon: Calendar },
-    { id: 'more', label: 'More', icon: MoreHorizontal, badge: pendingRefundsCount + openComplaintsCount || undefined },
+  const navGroups: DesktopNavGroup[] = [
+    {
+      label: 'Operations',
+      items: [
+        { id: 'dashboard', label: 'Command Overview', icon: LayoutDashboard },
+        { id: 'sos_ops', label: 'SOS Dispatch & Map', icon: MapPin, badge: activeSOSCount || failedSOSCount || undefined },
+        { id: 'bookings', label: 'Service Bookings', icon: Calendar },
+      ],
+    },
+    {
+      label: 'Partner Network',
+      items: [
+        { id: 'garages', label: 'Garages', icon: Wrench, badge: pendingGarages.length || undefined },
+        { id: 'showrooms', label: 'Showrooms', icon: Building2 },
+        { id: 'branches', label: 'Branches & Capacity', icon: Building2 },
+      ],
+    },
+    {
+      label: 'Finance & Trust',
+      items: [
+        { id: 'subscriptions', label: 'Subscriptions & Plans', icon: CreditCard },
+        { id: 'refunds', label: '₹50 Refunds Queue', icon: Receipt, badge: pendingRefundsCount || undefined },
+        { id: 'complaints', label: 'Complaints', icon: ShieldAlert, badge: openComplaintsCount || undefined },
+        { id: 'marketplace', label: 'Marketplace & Spares', icon: ShoppingBag },
+      ],
+    },
+    {
+      label: 'Platform',
+      items: [
+        { id: 'riders', label: 'Rider Directory', icon: Users },
+        { id: 'reports', label: 'Reports & AI BI', icon: Bot },
+        { id: 'team', label: 'Team & Broadcast', icon: ShieldCheck },
+        { id: 'audit', label: 'Audit Logs', icon: History },
+        { id: 'settings', label: 'Settings', icon: Settings },
+      ],
+    },
   ];
 
   const renderGaragesSection = () => (
@@ -371,8 +397,8 @@ export const AdminApp: React.FC = () => {
     </div>
   );
 
-  const renderMoreSubView = () => {
-    if (moreView === 'riders') {
+  const renderSubSection = () => {
+    if (section === 'riders') {
       return (
         <div className="space-y-4">
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -480,10 +506,10 @@ export const AdminApp: React.FC = () => {
       );
     }
 
-    if (moreView === 'garages') return renderGaragesSection();
-    if (moreView === 'showrooms' || moreView === 'branches') return renderShowroomsSection();
+    if (section === 'garages') return renderGaragesSection();
+    if (section === 'showrooms' || section === 'branches') return renderShowroomsSection();
 
-    if (moreView === 'subscriptions') {
+    if (section === 'subscriptions') {
       return (
         <div className="space-y-4">
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -543,7 +569,7 @@ export const AdminApp: React.FC = () => {
       );
     }
 
-    if (moreView === 'refunds') {
+    if (section === 'refunds') {
       return (
         <div className="space-y-4">
           <div>
@@ -592,7 +618,7 @@ export const AdminApp: React.FC = () => {
       );
     }
 
-    if (moreView === 'complaints') {
+    if (section === 'complaints') {
       return (
         <div className="space-y-4">
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -649,7 +675,7 @@ export const AdminApp: React.FC = () => {
       );
     }
 
-    if (moreView === 'marketplace') {
+    if (section === 'marketplace') {
       return (
         <div className="space-y-4">
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -739,7 +765,7 @@ export const AdminApp: React.FC = () => {
       );
     }
 
-    if (moreView === 'reports') {
+    if (section === 'reports') {
       return (
         <div className="space-y-4">
           <AdminOverviewCharts analytics={adminAnalytics} />
@@ -748,7 +774,7 @@ export const AdminApp: React.FC = () => {
       );
     }
 
-    if (moreView === 'team') {
+    if (section === 'team') {
       return (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
@@ -945,7 +971,7 @@ export const AdminApp: React.FC = () => {
       );
     }
 
-    if (moreView === 'audit') {
+    if (section === 'audit') {
       return (
         <div className="space-y-3">
           <input
@@ -1016,21 +1042,49 @@ export const AdminApp: React.FC = () => {
     );
   };
 
+  const sectionMeta: Record<AdminSection, { title: string; subtitle: string }> = {
+    dashboard: { title: 'Command Overview', subtitle: 'Hyderabad Operations & Revenue Telemetry' },
+    sos_ops: { title: 'SOS Dispatch & Heatmap', subtitle: `${activeSOSCount} active · ${failedSOSCount} failed` },
+    bookings: { title: 'Service Bookings Ledger', subtitle: `${bookings.length} total bookings` },
+    garages: { title: 'Garage Partners', subtitle: `${pendingGarages.length} pending verification · ${activeSOSGarages.length} SOS online` },
+    showrooms: { title: 'Authorised Showrooms', subtitle: `${subscribedShowrooms.length} subscribed · ${callOnlyShowrooms.length} call-only` },
+    branches: { title: 'Branches & Capacity', subtitle: 'Multi-branch showroom capacity & verification' },
+    subscriptions: { title: 'Subscriptions & Plans', subtitle: `₹${monthlySubRevenue.toLocaleString('en-IN')} monthly MRR` },
+    refunds: { title: '₹50 Refunds Queue', subtitle: `${pendingRefundsCount} awaiting action` },
+    complaints: { title: 'Customer Complaints', subtitle: `${openComplaintsCount} open quality reports` },
+    marketplace: { title: 'Marketplace & Spares Moderation', subtitle: `${marketplaceVehicles.length} listings · ${sparesCatalog.length} spares` },
+    riders: { title: 'Rider Directory', subtitle: 'Search registered riders & two-wheeler fleet' },
+    reports: { title: 'Reports & AI BI Analyst', subtitle: 'Hyderabad demand analytics & operational assistant' },
+    team: { title: 'Admin Team & Rider Broadcasts', subtitle: 'RBAC staff provisioning & notifications' },
+    audit: { title: 'Audit Logs', subtitle: `${auditLogs.length} verified state-change records` },
+    settings: { title: 'Platform Settings & Appearance', subtitle: 'Theme & Super Admin session controls' },
+  };
+
   return (
-    <MobileAppShell
-      title="BIKE SOS Admin"
-      subtitle="Hyderabad Operations Command"
-      navItems={navItems}
-      activeTab={tab}
-      onTabChange={(t) => {
-        setTab(t as AdminPrimaryTab);
-        if (t === 'more') setMoreView('menu');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }}
+    <DesktopSidebarShell
+      portalName="Admin Command"
+      title={sectionMeta[section].title}
+      subtitle={sectionMeta[section].subtitle}
+      navGroups={navGroups}
+      activeId={section}
+      onSelect={(id) => setSection(id as AdminSection)}
+      sidebarContext={
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)]/70 p-2.5 space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-primary)]">Hyderabad Network</span>
+            <span className="font-mono-num font-bold text-[var(--success)]">
+              ₹{monthlySubRevenue.toLocaleString('en-IN')} MRR
+            </span>
+          </div>
+          <div className="text-[10px] text-[var(--text-secondary)]">
+            {activeSOSCount} active SOS · {pendingGarages.length} garages pending
+          </div>
+        </div>
+      }
     >
-      <div className="px-3.5 sm:px-5 py-4 space-y-5">
+      <div className="space-y-5">
         {/* 1. DASHBOARD */}
-        {tab === 'dashboard' && (
+        {section === 'dashboard' && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               {[
@@ -1062,7 +1116,7 @@ export const AdminApp: React.FC = () => {
         )}
 
         {/* 2. SOS OPERATIONS */}
-        {tab === 'sos_ops' && (
+        {section === 'sos_ops' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -1108,39 +1162,8 @@ export const AdminApp: React.FC = () => {
           </div>
         )}
 
-        {/* 3. PARTNERS (Garages & Showrooms) */}
-        {tab === 'partners' && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
-              <button
-                type="button"
-                onClick={() => setPartnerSub('garages')}
-                className={`flex-1 rounded-xl py-2.5 text-xs font-semibold min-h-[42px] ${
-                  partnerSub === 'garages'
-                    ? 'bg-[var(--primary)] text-white'
-                    : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                Garages ({pendingGarages.length} pending)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPartnerSub('showrooms')}
-                className={`flex-1 rounded-xl py-2.5 text-xs font-semibold min-h-[42px] ${
-                  partnerSub === 'showrooms'
-                    ? 'bg-[var(--primary)] text-white'
-                    : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                Showrooms ({showrooms.length})
-              </button>
-            </div>
-            {partnerSub === 'garages' ? renderGaragesSection() : renderShowroomsSection()}
-          </div>
-        )}
-
-        {/* 4. BOOKINGS */}
-        {tab === 'bookings' && (
+        {/* 3. BOOKINGS */}
+        {section === 'bookings' && (
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
@@ -1172,68 +1195,9 @@ export const AdminApp: React.FC = () => {
           </div>
         )}
 
-        {/* 5. MORE MENU (Riders, Garages, Showrooms, Branches, Subscriptions, Refunds, Complaints, Marketplace, Reports, Team, Audit, Settings) */}
-        {tab === 'more' && (
-          <div className="space-y-4">
-            {moreView !== 'menu' && (
-              <button
-                type="button"
-                onClick={() => setMoreView('menu')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] min-h-[42px]"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back to Admin Modules</span>
-              </button>
-            )}
-
-            {moreView === 'menu' ? (
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm divide-y divide-[var(--border)] overflow-hidden">
-                {[
-                  { id: 'riders', label: 'Riders', sub: 'Registered riders & fleet', icon: Users },
-                  { id: 'garages', label: 'Garages', sub: `${pendingGarages.length} pending verification`, icon: Wrench },
-                  { id: 'showrooms', label: 'Showrooms', sub: `${subscribedShowrooms.length} subscribed · ${callOnlyShowrooms.length} call-only`, icon: Building2 },
-                  { id: 'branches', label: 'Branches', sub: 'Multi-branch capacity overview', icon: Building2 },
-                  { id: 'subscriptions', label: 'Subscriptions', sub: `₹${monthlySubRevenue.toLocaleString('en-IN')} monthly MRR`, icon: CreditCard },
-                  { id: 'refunds', label: '₹50 Refunds Queue', sub: `${pendingRefundsCount} awaiting action`, icon: Receipt },
-                  { id: 'complaints', label: 'Complaints', sub: `${openComplaintsCount} open quality reports`, icon: ShieldAlert },
-                  { id: 'marketplace', label: 'Marketplace & Spares', sub: 'Moderate rider & dealer listings', icon: ShoppingBag },
-                  { id: 'reports', label: 'Reports & AI BI', sub: 'Hyderabad demand analytics', icon: Bot },
-                  { id: 'team', label: 'Team & Broadcast', sub: 'RBAC & in-app notifications', icon: ShieldCheck },
-                  { id: 'audit', label: 'Audit Logs', sub: `${auditLogs.length} verified records`, icon: History },
-                  { id: 'settings', label: 'Settings & Theme', sub: 'Light / Dark / System & Sign Out', icon: Settings },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setMoreView(item.id as AdminSubView)}
-                      className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-[var(--surface-secondary)] transition-colors min-h-[58px]"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-secondary)] text-[var(--primary)]">
-                          <Icon className="w-5 h-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-[var(--text-primary)] truncate">
-                            {item.label}
-                          </div>
-                          <div className="text-xs text-[var(--text-secondary)] truncate">
-                            {item.sub}
-                          </div>
-                        </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              renderMoreSubView()
-            )}
-          </div>
-        )}
+        {/* 4. DIRECT SIDEBAR MODULES */}
+        {section !== 'dashboard' && section !== 'sos_ops' && section !== 'bookings' && renderSubSection()}
       </div>
-    </MobileAppShell>
+    </DesktopSidebarShell>
   );
 };
