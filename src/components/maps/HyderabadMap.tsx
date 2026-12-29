@@ -3,6 +3,7 @@ import { HYDERABAD_AREAS } from '../../data/seedData';
 import { ServiceOutlet, SOSRequest } from '../../types/bikesos';
 import { useTheme } from '../../context/ThemeContext';
 import { Navigation, Wrench, Building2, AlertTriangle } from 'lucide-react';
+import { formatOrgSerial } from '../../utils/serial';
 
 interface HyderabadMapProps {
   riderPoint?: { x: number; y: number; label: string };
@@ -191,11 +192,11 @@ export const HyderabadMap: React.FC<HyderabadMapProps> = ({
       })}
 
       {/* Admin Multi-SOS Markers */}
-      {allSOS.map((s) => (
+      {allSOS.map((s, idx) => (
         <div
           key={s.id}
           style={{ left: `${s.mapX}%`, top: `${s.mapY}%` }}
-          title={`${s.id} · ${s.area} · ${s.status}`}
+          title={`${formatOrgSerial('SOS', idx + 1, s.code)} · ${s.area} · ${s.status}`}
           className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center w-6 h-6 rounded-full border shadow-sm ${
             s.status === 'failed_no_garage'
               ? 'bg-[var(--danger)] border-white text-white'

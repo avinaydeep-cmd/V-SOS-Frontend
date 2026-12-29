@@ -13,8 +13,10 @@ import { useAppState } from '../../context/AppStateContext';
 import { SERVICE_TYPES } from '../../data/seedData';
 import { BookingStatus } from '../../types/bikesos';
 import { DesktopSidebarShell, DesktopNavGroup } from '../../components/desktop/DesktopSidebarShell';
+import { AdminViewMode, DataCollectionToolbar, PaginationBar, usePagination } from '../../components/common/DataTableControls';
 import { BottomSheet } from '../../components/mobile/BottomSheet';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
+import { buildSerialLookup, formatOrgSerial } from '../../utils/serial';
 
 type SupTab = 'dashboard' | 'my_jobs' | 'mechanics' | 'walk_ins' | 'profile';
 
@@ -106,6 +108,12 @@ export const SupervisorApp: React.FC = () => {
   const [newMechSkill, setNewMechSkill] = useState('General Service');
   const [mechanicSaving, setMechanicSaving] = useState(false);
   const [mechanicError, setMechanicError] = useState<string | null>(null);
+  const [jobSearch, setJobSearch] = useState('');
+  const [jobStatusFilter, setJobStatusFilter] = useState('all');
+  const [mechSearch, setMechSearch] = useState('');
+  const [mechStatusFilter, setMechStatusFilter] = useState('all');
+  const [historySearch, setHistorySearch] = useState('');
+  const [viewMode, setViewMode] = useState<AdminViewMode>('table');
 
   useEffect(() => {
     if (!walkInServices.some((service) => service.id === walkServiceId)) {
@@ -117,6 +125,66 @@ export const SupervisorApp: React.FC = () => {
   }, [walkInServices, walkServiceId, availableMechanics, walkMech]);
 
   const selectedWalkInService = walkInServices.find((service) => service.id === walkServiceId);
+
+  const safeSupId = supervisor?.id || '';
+  const bookingSerials = useMemo(
+    () => buildSerialLookup(bookings, 'BK', (item) => item.code),
+    [bookings]
+  );
+  const mechSerials = useMemo(() => buildSerialLookup(mechanics, 'MEC'), [mechanics]);
+
+  const myJobs = useMemo(
+    () =>
+      bookings.filter(
+        (b) => b.supervisorId === safeSupId && b.status !== 'completed' && b.status !== 'declined'
+      ),
+    [bookings, safeSupId]
+  );
+  const filteredMyJobs = useMemo(() => {
+    const q = jobSearch.trim().toLowerCase();
+    return myJobs.filter((j) => {
+      if (jobStatusFilter !== 'all' && j.status !== jobStatusFilter) return false;
+      if (!q) return true;
+      return (
+        (bookingSerials.get(j.id) || '').toLowerCase().includes(q) ||
+        j.riderName.toLowerCase().includes(q) ||
+        j.vehicleLabel.toLowerCase().includes(q) ||
+        j.serviceType.toLowerCase().includes(q)
+      );
+    });
+  }, [myJobs, jobSearch, jobStatusFilter, bookingSerials]);
+  const jobsPager = usePagination(filteredMyJobs, 8, [jobSearch, jobStatusFilter, safeSupId]);
+
+  const filteredTeamMechanics = useMemo(() => {
+    const q = mechSearch.trim().toLowerCase();
+    return teamMechanics.filter((m) => {
+      if (mechStatusFilter !== 'all' && m.status !== mechStatusFilter) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.skill.toLowerCase().includes(q) ||
+        (mechSerials.get(m.id) || '').toLowerCase().includes(q)
+      );
+    });
+  }, [teamMechanics, mechSearch, mechStatusFilter, mechSerials]);
+  const mechsPager = usePagination(filteredTeamMechanics, 9, [mechSearch, mechStatusFilter, branch?.id]);
+
+  const completedJobs = useMemo(
+    () => bookings.filter((b) => b.supervisorId === safeSupId && b.status === 'completed'),
+    [bookings, safeSupId]
+  );
+  const filteredCompletedJobs = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return completedJobs;
+    return completedJobs.filter(
+      (j) =>
+        (bookingSerials.get(j.id) || '').toLowerCase().includes(q) ||
+        j.riderName.toLowerCase().includes(q) ||
+        j.vehicleLabel.toLowerCase().includes(q) ||
+        (j.mechanicName || '').toLowerCase().includes(q)
+    );
+  }, [completedJobs, historySearch, bookingSerials]);
+  const completedPager = usePagination(filteredCompletedJobs, 10, [historySearch, safeSupId]);
 
   if (!supervisor || !branch) {
     return (
@@ -140,13 +208,6 @@ export const SupervisorApp: React.FC = () => {
       </div>
     );
   }
-
-  const myJobs = bookings.filter(
-    (b) => b.supervisorId === supervisor.id && b.status !== 'completed' && b.status !== 'declined'
-  );
-  const completedJobs = bookings.filter(
-    (b) => b.supervisorId === supervisor.id && b.status === 'completed'
-  );
 
   const handleWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -293,12 +354,113 @@ export const SupervisorApp: React.FC = () => {
         {/* MY JOBS TAB */}
         {tab === 'my_jobs' && (
           <div className="space-y-4">
-            {myJobs.length === 0 ? (
+            <DataCollectionToolbar
+              search={jobSearch}
+              onSearchChange={setJobSearch}
+              searchPlaceholder="Search serial no., rider, bike or service..."
+              totalCount={myJobs.length}
+              filteredCount={filteredMyJobs.length}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              filters={[
+                {
+                  id: 'sup-job-status',
+                  label: 'Status',
+                  value: jobStatusFilter,
+                  onChange: setJobStatusFilter,
+                  options: [
+                    { value: 'all', label: 'All statuses' },
+                    ...STATUS_FLOW.filter((s) => s.status !== 'completed').map((s) => ({
+                      value: s.status,
+                      label: s.label,
+                    })),
+                  ],
+                },
+              ]}
+            />
+            {filteredMyJobs.length === 0 ? (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-10 text-center text-xs text-[var(--text-secondary)] shadow-sm">
-                No pending jobs assigned to {supervisor.name} right now.
+                {myJobs.length === 0
+                  ? `No pending jobs assigned to ${supervisor.name} right now.`
+                  : 'No assigned jobs match your search filters.'}
+              </div>
+            ) : viewMode === 'table' ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Serial No.</th>
+                      <th className="px-4 py-3 font-semibold">Rider / Vehicle</th>
+                      <th className="px-4 py-3 font-semibold">Service</th>
+                      <th className="px-4 py-3 font-semibold">Slot</th>
+                      <th className="px-4 py-3 font-semibold">Mechanic</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {jobsPager.pagedItems.map((job) => (
+                      <tr key={job.id} className="hover:bg-[var(--surface-secondary)]/50">
+                        <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)] whitespace-nowrap">
+                          {bookingSerials.get(job.id) || formatOrgSerial('BK', 1, job.code)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-[var(--text-primary)]">{job.riderName}</div>
+                          <div className="text-[var(--text-secondary)]">{job.vehicleLabel}</div>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--text-secondary)]">{job.serviceType}</td>
+                        <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)] whitespace-nowrap">
+                          {job.date} · {job.timeSlot}
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            value={job.mechanicId || ''}
+                            onChange={(e) => {
+                              if (e.target.value) assignMechanicToBooking(job.id, e.target.value);
+                            }}
+                            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] px-2 text-[11px]"
+                          >
+                            <option value="">Assign…</option>
+                            {teamMechanics.map((m) => (
+                              <option key={m.id} value={m.id} disabled={m.status !== 'available' && job.mechanicId !== m.id}>
+                                {m.name} ({m.status})
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            value={job.status}
+                            onChange={(e) =>
+                              updateBookingStatus(job.id, e.target.value as BookingStatus, notesDraft[job.id] ?? job.technicianNotes)
+                            }
+                            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] px-2 text-[11px] font-semibold"
+                          >
+                            <option value={job.status}>{job.status.replace(/_/g, ' ')}</option>
+                            {(NEXT_BOOKING_STATUSES[job.status] || []).map((next) => (
+                              <option key={next} value={next}>
+                                {next.replace(/_/g, ' ')}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setApprovalJobId(job.id)}
+                            disabled={job.status !== 'inspection' && job.status !== 'in_progress'}
+                            className="rounded-lg border border-[var(--warning)]/45 bg-[var(--warning)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--warning)] disabled:opacity-45"
+                          >
+                            Ask Approval
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             ) : (
-              myJobs.map((job) => (
+              jobsPager.pagedItems.map((job) => (
                 <div
                   key={job.id}
                   className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm space-y-4"
@@ -306,7 +468,7 @@ export const SupervisorApp: React.FC = () => {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="text-xs font-mono-num text-[var(--text-secondary)]">
-                        {job.id} · {job.date} {job.timeSlot} {job.isWalkIn ? '· WALK-IN' : ''}
+                        {bookingSerials.get(job.id) || formatOrgSerial('BK', 1, job.code)} · {job.date} {job.timeSlot} {job.isWalkIn ? '· WALK-IN' : ''}
                       </div>
                       <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
                         {job.riderName} — {job.vehicleLabel}
@@ -406,6 +568,13 @@ export const SupervisorApp: React.FC = () => {
                 </div>
               ))
             )}
+            <PaginationBar
+              page={jobsPager.page}
+              pageSize={jobsPager.pageSize}
+              totalItems={jobsPager.totalItems}
+              onPageChange={jobsPager.setPage}
+              onPageSizeChange={jobsPager.setPageSize}
+            />
           </div>
         )}
 
@@ -474,47 +643,122 @@ export const SupervisorApp: React.FC = () => {
               )}
             </form>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {teamMechanics.map((m) => (
-                <div
-                  key={m.id}
-                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <input
-                      type="text"
-                      defaultValue={m.name}
-                      onBlur={async (e) => {
-                        const input = e.currentTarget;
-                        const name = input.value.trim();
-                        if (!name || name === m.name) return;
-                        setMechanicError(null);
-                        try {
-                          await updateMechanic(m.id, { name });
-                        } catch (error) {
-                          input.value = m.name;
-                          setMechanicError(
-                            error instanceof Error ? error.message : 'Unable to update mechanic.'
-                          );
-                        }
-                      }}
-                      className="bg-transparent font-display text-base font-bold text-[var(--text-primary)] focus:outline-none border-b border-transparent focus:border-[var(--primary)]"
-                    />
-                    <span
-                      className={`text-xs font-bold ${
-                        m.status === 'available' ? 'text-[var(--success)]' : 'text-[var(--warning)]'
-                      }`}
-                    >
-                      {m.status.toUpperCase()}
-                    </span>
+            <DataCollectionToolbar
+              search={mechSearch}
+              onSearchChange={setMechSearch}
+              searchPlaceholder="Search mechanic serial, name, or skill..."
+              totalCount={teamMechanics.length}
+              filteredCount={filteredTeamMechanics.length}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              filters={[
+                {
+                  id: 'sup-mech-status',
+                  label: 'Status',
+                  value: mechStatusFilter,
+                  onChange: setMechStatusFilter,
+                  options: [
+                    { value: 'all', label: 'All statuses' },
+                    { value: 'available', label: 'Available' },
+                    { value: 'busy', label: 'Busy' },
+                  ],
+                },
+              ]}
+            />
+
+            {viewMode === 'table' ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Serial No.</th>
+                      <th className="px-4 py-3 font-semibold">Mechanic</th>
+                      <th className="px-4 py-3 font-semibold">Skill</th>
+                      <th className="px-4 py-3 font-semibold text-right">Active</th>
+                      <th className="px-4 py-3 font-semibold text-right">Completed</th>
+                      <th className="px-4 py-3 font-semibold text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {mechsPager.pagedItems.map((m) => (
+                      <tr key={m.id}>
+                        <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)]">
+                          {mechSerials.get(m.id) || formatOrgSerial('MEC', 1)}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">{m.name}</td>
+                        <td className="px-4 py-3 text-[var(--text-secondary)]">{m.skill}</td>
+                        <td className="px-4 py-3 font-mono-num text-right">{m.activeJobsCount}</td>
+                        <td className="px-4 py-3 font-mono-num text-right">{m.completedJobsCount}</td>
+                        <td className="px-4 py-3 text-right">
+                          <span
+                            className={`text-xs font-bold ${
+                              m.status === 'available' ? 'text-[var(--success)]' : 'text-[var(--warning)]'
+                            }`}
+                          >
+                            {m.status.toUpperCase()}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {mechsPager.pagedItems.map((m) => (
+                  <div
+                    key={m.id}
+                    className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[10px] font-mono-num font-bold text-[var(--primary)]">
+                          {mechSerials.get(m.id) || formatOrgSerial('MEC', 1)}
+                        </div>
+                        <input
+                          type="text"
+                          defaultValue={m.name}
+                          onBlur={async (e) => {
+                            const input = e.currentTarget;
+                            const name = input.value.trim();
+                            if (!name || name === m.name) return;
+                            setMechanicError(null);
+                            try {
+                              await updateMechanic(m.id, { name });
+                            } catch (error) {
+                              input.value = m.name;
+                              setMechanicError(
+                                error instanceof Error ? error.message : 'Unable to update mechanic.'
+                              );
+                            }
+                          }}
+                          className="w-full bg-transparent font-display text-base font-bold text-[var(--text-primary)] focus:outline-none border-b border-transparent focus:border-[var(--primary)]"
+                        />
+                      </div>
+                      <span
+                        className={`text-xs font-bold ${
+                          m.status === 'available' ? 'text-[var(--success)]' : 'text-[var(--warning)]'
+                        }`}
+                      >
+                        {m.status.toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)]">{m.skill}</div>
+                    <div className="text-xs font-mono-num text-[var(--text-secondary)]">
+                      Active: {m.activeJobsCount} · Completed: {m.completedJobsCount}
+                    </div>
                   </div>
-                  <div className="text-xs text-[var(--text-secondary)]">{m.skill}</div>
-                  <div className="text-xs font-mono-num text-[var(--text-secondary)]">
-                    Active: {m.activeJobsCount} · Completed: {m.completedJobsCount}
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
+            <PaginationBar
+              compact
+              page={mechsPager.page}
+              pageSize={mechsPager.pageSize}
+              totalItems={mechsPager.totalItems}
+              onPageChange={mechsPager.setPage}
+              onPageSizeChange={mechsPager.setPageSize}
+            />
           </div>
         )}
 
@@ -626,11 +870,14 @@ export const SupervisorApp: React.FC = () => {
                     onChange={(e) => setActiveSupervisorId(e.target.value)}
                     className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 font-semibold text-[var(--text-primary)]"
                   >
-                    {supervisors.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.branchId})
-                      </option>
-                    ))}
+                    {supervisors.map((s) => {
+                      const supBranchName = outlets.find((o) => o.id === s.branchId)?.name || 'Branch';
+                      return (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({supBranchName})
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}
@@ -653,28 +900,81 @@ export const SupervisorApp: React.FC = () => {
               <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
                 Completed Job History ({completedJobs.length})
               </h4>
-              {completedJobs.length === 0 ? (
+              <DataCollectionToolbar
+                search={historySearch}
+                onSearchChange={setHistorySearch}
+                searchPlaceholder="Search serial, rider, vehicle, or mechanic..."
+                totalCount={completedJobs.length}
+                filteredCount={filteredCompletedJobs.length}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+              />
+              {filteredCompletedJobs.length === 0 ? (
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Completed jobs by your team will appear here.
+                  {completedJobs.length === 0
+                    ? 'Completed jobs by your team will appear here.'
+                    : 'No completed jobs match your search.'}
                 </p>
+              ) : viewMode === 'table' ? (
+                <div className="rounded-xl border border-[var(--border)] overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                      <tr>
+                        <th className="px-4 py-2.5 font-semibold">Serial No.</th>
+                        <th className="px-4 py-2.5 font-semibold">Rider / Vehicle</th>
+                        <th className="px-4 py-2.5 font-semibold">Mechanic</th>
+                        <th className="px-4 py-2.5 font-semibold">Notes</th>
+                        <th className="px-4 py-2.5 font-semibold text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {completedPager.pagedItems.map((j) => (
+                        <tr key={j.id}>
+                          <td className="px-4 py-2.5 font-mono-num font-bold text-[var(--primary)]">
+                            {bookingSerials.get(j.id) || formatOrgSerial('BK', 1, j.code)}
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold text-[var(--text-primary)]">
+                            {j.riderName} ({j.vehicleLabel})
+                          </td>
+                          <td className="px-4 py-2.5 text-[var(--text-secondary)]">{j.mechanicName || '—'}</td>
+                          <td className="px-4 py-2.5 text-[var(--text-secondary)]">{j.technicianNotes || '—'}</td>
+                          <td className="px-4 py-2.5 text-right font-mono-num font-bold text-[var(--success)]">DONE</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               ) : (
-                completedJobs.map((j) => (
-                  <div
-                    key={j.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 flex justify-between text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-[var(--text-primary)]">
-                        {j.id} · {j.riderName} ({j.vehicleLabel})
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {completedPager.pagedItems.map((j) => (
+                    <div
+                      key={j.id}
+                      className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 flex justify-between text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-[var(--text-primary)]">
+                          <span className="font-mono-num text-[var(--primary)]">
+                            {bookingSerials.get(j.id) || formatOrgSerial('BK', 1, j.code)}
+                          </span>{' '}
+                          · {j.riderName} ({j.vehicleLabel})
+                        </div>
+                        <div className="text-[var(--text-secondary)]">
+                          Mechanic: {j.mechanicName} · {j.technicianNotes}
+                        </div>
                       </div>
-                      <div className="text-[var(--text-secondary)]">
-                        Mechanic: {j.mechanicName} · {j.technicianNotes}
-                      </div>
+                      <span className="font-mono-num font-bold text-[var(--success)]">DONE</span>
                     </div>
-                    <span className="font-mono-num font-bold text-[var(--success)]">DONE</span>
-                  </div>
-                ))
+                  ))}
+                </div>
               )}
+              <PaginationBar
+                compact
+                page={completedPager.page}
+                pageSize={completedPager.pageSize}
+                totalItems={completedPager.totalItems}
+                onPageChange={completedPager.setPage}
+                onPageSizeChange={completedPager.setPageSize}
+              />
             </div>
           </div>
         )}

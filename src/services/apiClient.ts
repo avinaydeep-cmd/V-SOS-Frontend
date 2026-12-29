@@ -206,6 +206,7 @@ export interface AdminRiderDirectoryEntry {
   id: string;
   name: string;
   phone: string;
+  isActive?: boolean;
   area: string | null;
   createdAt: string;
   vehicleCount: number;
@@ -1347,6 +1348,170 @@ export const apiClient = {
   }) {
     return v1('/admin/staff/create', {
       method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminUpdateStaffV1(userId: string, body: { fullName?: string; email?: string; active?: boolean }) {
+    return v1(`/admin/staff/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminDeleteStaffV1(userId: string) {
+    return v1(`/admin/staff/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  adminCreateGarageV1(body: {
+    legalName: string;
+    ownerName: string;
+    branchName: string;
+    area: string;
+    address: string;
+    phone: string;
+    sosEnabled?: boolean;
+    isCallOnly?: boolean;
+    verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+  }) {
+    return v1('/admin/garages', { method: 'POST', body: JSON.stringify(body) });
+  },
+
+  adminUpdateGarageV1(
+    branchId: string,
+    body: {
+      name?: string;
+      ownerName?: string;
+      area?: string;
+      address?: string;
+      phone?: string;
+      sosEnabled?: boolean;
+      isCallOnly?: boolean;
+      temporaryPause?: boolean;
+      verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+    }
+  ) {
+    return v1(`/admin/garages/${encodeURIComponent(branchId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminDeleteGarageV1(branchId: string) {
+    return v1(`/admin/garages/${encodeURIComponent(branchId)}`, { method: 'DELETE' });
+  },
+
+  adminCreateShowroomV1(body: {
+    brandName: string;
+    showroomName: string;
+    branchName: string;
+    area: string;
+    address: string;
+    phone: string;
+    isCallOnly?: boolean;
+    verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+  }) {
+    return v1('/admin/showrooms', { method: 'POST', body: JSON.stringify(body) });
+  },
+
+  adminUpdateShowroomV1(
+    branchId: string,
+    body: {
+      name?: string;
+      area?: string;
+      address?: string;
+      phone?: string;
+      isCallOnly?: boolean;
+      verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+    }
+  ) {
+    return v1(`/admin/showrooms/${encodeURIComponent(branchId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminDeleteShowroomV1(branchId: string) {
+    return v1(`/admin/showrooms/${encodeURIComponent(branchId)}`, { method: 'DELETE' });
+  },
+
+  adminCreateSubscriptionPlanV1(body: {
+    code: string;
+    name: string;
+    ownerType: 'GARAGE_BRANCH' | 'SHOWROOM_BRANCH' | 'EXTRA_SUPERVISOR';
+    cadence: 'MONTHLY' | 'YEARLY';
+    priceInr: number;
+    isLaunch?: boolean;
+    isActive?: boolean;
+    description?: string;
+  }) {
+    return v1('/admin/subscription-plans', { method: 'POST', body: JSON.stringify(body) });
+  },
+
+  adminUpdateSubscriptionPlanV1(
+    planId: string,
+    body: { name?: string; priceInr?: number; isActive?: boolean; description?: string }
+  ) {
+    return v1(`/admin/subscription-plans/${encodeURIComponent(planId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminDeleteSubscriptionPlanV1(planId: string) {
+    return v1(`/admin/subscription-plans/${encodeURIComponent(planId)}`, { method: 'DELETE' });
+  },
+
+  adminUpsertSettingV1(body: { key: string; value: string; description?: string }) {
+    return v1('/admin/settings', { method: 'PATCH', body: JSON.stringify(body) });
+  },
+
+  adminDeleteSettingV1(key: string) {
+    return v1(`/admin/settings/${encodeURIComponent(key)}`, { method: 'DELETE' });
+  },
+
+  adminUpdateAnnouncementV1(id: string, body: { title?: string; body?: string; active?: boolean }) {
+    return v1(`/admin/announcements/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminDeleteAnnouncementV1(id: string) {
+    return v1(`/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  adminDeleteListingV1(listingId: string) {
+    return v1(`/admin/marketplace/${encodeURIComponent(listingId)}`, { method: 'DELETE' });
+  },
+
+  adminUpdateSpareV1(
+    spareId: string,
+    body: {
+      name?: string;
+      brand?: string;
+      category?: string;
+      priceInr?: number;
+      stockQuantity?: number;
+      isActive?: boolean;
+      area?: string;
+    }
+  ) {
+    return v1(`/admin/spares/${encodeURIComponent(spareId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  adminDeleteSpareV1(spareId: string) {
+    return v1(`/admin/spares/${encodeURIComponent(spareId)}`, { method: 'DELETE' });
+  },
+
+  adminUpdateRiderV1(riderId: string, body: { fullName?: string; isActive?: boolean }) {
+    return v1(`/admin/riders/${encodeURIComponent(riderId)}`, {
+      method: 'PATCH',
       body: JSON.stringify(body),
     });
   },

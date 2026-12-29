@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -19,12 +19,14 @@ import { useAppState } from '../../context/AppStateContext';
 import { HYDERABAD_AREAS } from '../../data/seedData';
 import { RequestedSpare, SOSStatus } from '../../types/bikesos';
 import { DesktopSidebarShell, DesktopNavGroup } from '../../components/desktop/DesktopSidebarShell';
+import { AdminViewMode, DataCollectionToolbar, PaginationBar, usePagination } from '../../components/common/DataTableControls';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { HyderabadMap } from '../../components/maps/HyderabadMap';
 import { BranchCapacitySettings } from '../../components/partner/BranchCapacitySettings';
 import { BranchScheduleSettings } from '../../components/partner/BranchScheduleSettings';
 import { BranchServiceCatalogSettings } from '../../components/partner/BranchServiceCatalogSettings';
 import { BranchSpareInventorySettings } from '../../components/partner/BranchSpareInventorySettings';
+import { buildSerialLookup, formatOrgSerial } from '../../utils/serial';
 
 type GarageSection =
   | 'dashboard'
@@ -95,6 +97,112 @@ export const GarageApp: React.FC = () => {
   const [regArea, setRegArea] = useState('Kondapur');
   const [regAddress, setRegAddress] = useState('');
   const [regDone, setRegDone] = useState(false);
+  const [bookingSearch, setBookingSearch] = useState('');
+  const [bookingStatusFilter, setBookingStatusFilter] = useState('all');
+  const [mechSearch, setMechSearch] = useState('');
+  const [mechStatusFilter, setMechStatusFilter] = useState('all');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [viewMode, setViewMode] = useState<AdminViewMode>('table');
+
+  const safeGarageId = garage?.id || '';
+  const sosSerials = useMemo(
+    () => buildSerialLookup(sosRequests, 'SOS', (item) => item.code),
+    [sosRequests]
+  );
+  const bookingSerials = useMemo(
+    () => buildSerialLookup(bookings, 'BK', (item) => item.code),
+    [bookings]
+  );
+  const invoiceSerials = useMemo(
+    () => buildSerialLookup(invoices, 'INV', (item) => item.id),
+    [invoices]
+  );
+  const mechSerials = useMemo(() => buildSerialLookup(mechanics, 'MEC'), [mechanics]);
+
+  const garageMechs = useMemo(
+    () => mechanics.filter((m) => m.outletId === safeGarageId),
+    [mechanics, safeGarageId]
+  );
+  const filteredMechs = useMemo(() => {
+    const q = mechSearch.trim().toLowerCase();
+    return garageMechs.filter((m) => {
+      if (mechStatusFilter !== 'all' && m.status !== mechStatusFilter) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.skill.toLowerCase().includes(q) ||
+        m.phone.toLowerCase().includes(q) ||
+        (mechSerials.get(m.id) || '').toLowerCase().includes(q)
+      );
+    });
+  }, [garageMechs, mechSearch, mechStatusFilter, mechSerials]);
+  const mechsPager = usePagination(filteredMechs, 9, [mechSearch, mechStatusFilter, safeGarageId]);
+
+  const garageBookings = useMemo(
+    () => bookings.filter((b) => b.outletId === safeGarageId),
+    [bookings, safeGarageId]
+  );
+  const filteredBookings = useMemo(() => {
+    const q = bookingSearch.trim().toLowerCase();
+    return garageBookings.filter((b) => {
+      if (bookingStatusFilter !== 'all' && b.status !== bookingStatusFilter) return false;
+      if (!q) return true;
+      return (
+        (bookingSerials.get(b.id) || '').toLowerCase().includes(q) ||
+        b.riderName.toLowerCase().includes(q) ||
+        b.vehicleLabel.toLowerCase().includes(q) ||
+        b.serviceType.toLowerCase().includes(q)
+      );
+    });
+  }, [garageBookings, bookingSearch, bookingStatusFilter, bookingSerials]);
+  const bookingsPager = usePagination(filteredBookings, 10, [bookingSearch, bookingStatusFilter, safeGarageId]);
+
+  const garageInvoices = useMemo(
+    () => invoices.filter((inv) => inv.outletId === safeGarageId),
+    [invoices, safeGarageId]
+  );
+  const filteredInvoices = useMemo(() => {
+    const q = invoiceSearch.trim().toLowerCase();
+    if (!q) return garageInvoices;
+    return garageInvoices.filter(
+      (inv) =>
+        (invoiceSerials.get(inv.id) || '').toLowerCase().includes(q) ||
+        inv.planName.toLowerCase().includes(q) ||
+        inv.date.toLowerCase().includes(q) ||
+        inv.status.toLowerCase().includes(q)
+    );
+  }, [garageInvoices, invoiceSearch, invoiceSerials]);
+  const invoicesPager = usePagination(filteredInvoices, 10, [invoiceSearch, safeGarageId]);
+
+  const dueReminders = useMemo(() => {
+    const seen = new Set<string>();
+    const items: Array<{ id: string; serial: string; name: string; bike: string; due: string }> = [];
+    for (const bk of garageBookings) {
+      const key = `${bk.riderName}:${bk.vehicleLabel}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        id: bk.id,
+        serial: bookingSerials.get(bk.id) || formatOrgSerial('BK', items.length + 1, bk.code),
+        name: bk.riderName,
+        bike: bk.vehicleLabel,
+        due: bk.status === 'completed' ? `Last serviced ${bk.date}` : `Scheduled ${bk.date}`,
+      });
+    }
+    return items;
+  }, [garageBookings, bookingSerials]);
+  const filteredDueReminders = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return dueReminders;
+    return dueReminders.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.bike.toLowerCase().includes(q) ||
+        c.serial.toLowerCase().includes(q)
+    );
+  }, [dueReminders, customerSearch]);
+  const customersPager = usePagination(filteredDueReminders, 10, [customerSearch]);
 
   if (!garage) {
     return (
@@ -119,7 +227,6 @@ export const GarageApp: React.FC = () => {
     );
   }
 
-  const garageMechs = mechanics.filter((m) => m.outletId === garage.id);
   const incomingSOS = sosRequests.filter(
     (s) => s.status === 'offered' && s.currentGarageId === garage.id
   );
@@ -131,9 +238,7 @@ export const GarageApp: React.FC = () => {
   const completedSOS = sosRequests.filter(
     (s) => s.currentGarageId === garage.id && ['repair_completed', 'unable_to_service'].includes(s.status)
   );
-  const garageBookings = bookings.filter((b) => b.outletId === garage.id);
   const garageComplaints = complaints.filter((c) => c.outletId === garage.id);
-  const garageInvoices = invoices.filter((inv) => inv.outletId === garage.id);
 
   const handleSpareReply = (
     bookingId: string,
@@ -218,7 +323,7 @@ export const GarageApp: React.FC = () => {
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="text-xs font-bold text-[var(--primary)] uppercase tracking-wider">
-                Incoming SOS · Attempt #{sos.attemptNumber}
+                Incoming SOS · {sosSerials.get(sos.id) || formatOrgSerial('SOS', 1, sos.code)} · Attempt #{sos.attemptNumber}
               </span>
               <h3 className="font-display text-lg font-bold text-[var(--text-primary)] mt-0.5">
                 {sos.riderName} — {sos.vehicleLabel}
@@ -303,7 +408,7 @@ export const GarageApp: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-mono-num text-[var(--success)] font-bold uppercase">
-                {sos.id} · {sos.status.replace(/_/g, ' ')}
+                {sosSerials.get(sos.id) || formatOrgSerial('SOS', 1, sos.code)} · {sos.status.replace(/_/g, ' ')}
               </div>
               <h4 className="font-display text-lg font-bold text-[var(--text-primary)]">
                 {sos.riderName} · {sos.vehicleLabel}
@@ -359,7 +464,7 @@ export const GarageApp: React.FC = () => {
               <div className="flex flex-wrap justify-between gap-2">
                 <div>
                   <div className="text-xs font-mono-num font-bold uppercase text-[var(--success)]">
-                    {sos.id} · {sos.status.replace(/_/g, ' ')}
+                    {sosSerials.get(sos.id) || formatOrgSerial('SOS', 1, sos.code)} · {sos.status.replace(/_/g, ' ')}
                   </div>
                   <div className="text-sm font-semibold text-[var(--text-primary)]">
                     {sos.riderName} · {sos.vehicleLabel}
@@ -555,12 +660,147 @@ export const GarageApp: React.FC = () => {
         {/* BOOKINGS */}
         {section === 'bookings' && (
           <div className="space-y-3">
-            {garageBookings.length === 0 ? (
+            <DataCollectionToolbar
+              search={bookingSearch}
+              onSearchChange={setBookingSearch}
+              searchPlaceholder="Search serial no., rider, bike or service..."
+              totalCount={garageBookings.length}
+              filteredCount={filteredBookings.length}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              filters={[
+                {
+                  id: 'booking-status',
+                  label: 'Status',
+                  value: bookingStatusFilter,
+                  onChange: setBookingStatusFilter,
+                  options: [
+                    { value: 'all', label: 'All statuses' },
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'confirmed', label: 'Confirmed' },
+                    { value: 'in_progress', label: 'In Progress' },
+                    { value: 'completed', label: 'Completed' },
+                  ],
+                },
+              ]}
+            />
+            {filteredBookings.length === 0 ? (
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-xs text-[var(--text-secondary)]">
-                No service bookings for {garage.name} yet.
+                {garageBookings.length === 0
+                  ? `No service bookings for ${garage.name} yet.`
+                  : 'No bookings match your search filters.'}
+              </div>
+            ) : viewMode === 'table' ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Serial No.</th>
+                      <th className="px-4 py-3 font-semibold">Rider / Vehicle</th>
+                      <th className="px-4 py-3 font-semibold">Service</th>
+                      <th className="px-4 py-3 font-semibold">Slot</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {bookingsPager.pagedItems.map((bk) => (
+                      <tr key={bk.id} className="hover:bg-[var(--surface-secondary)]/50">
+                        <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)] whitespace-nowrap">
+                          {bookingSerials.get(bk.id) || formatOrgSerial('BK', 1, bk.code)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-[var(--text-primary)]">{bk.riderName}</div>
+                          <div className="text-[var(--text-secondary)]">{bk.vehicleLabel}</div>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--text-secondary)]">
+                          <div>{bk.serviceType}</div>
+                          {bk.sparesRequested.length > 0 && (
+                            <div className="text-[11px] text-[var(--warning)]">
+                              {bk.sparesRequested.length} spare req.
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)] whitespace-nowrap">
+                          {bk.date} · {bk.timeSlot}
+                        </td>
+                        <td className="px-4 py-3 font-mono-num font-bold uppercase text-[var(--success)] whitespace-nowrap">
+                          {bk.status.replace(/_/g, ' ')}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {bk.status === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => updateBookingStatus(bk.id, 'confirmed')}
+                                  className="rounded-lg bg-[var(--success)] px-2.5 py-1.5 text-[11px] font-bold text-white"
+                                >
+                                  Accept
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => updateBookingStatus(bk.id, 'declined')}
+                                  className="rounded-lg border border-[var(--danger)]/45 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--danger)]"
+                                >
+                                  Decline
+                                </button>
+                              </>
+                            )}
+                            {bk.status === 'confirmed' && (
+                              <button
+                                type="button"
+                                onClick={() => updateBookingStatus(bk.id, 'inspection')}
+                                className="rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                              >
+                                Start Inspection
+                              </button>
+                            )}
+                            {bk.status === 'inspection' && (
+                              <button
+                                type="button"
+                                onClick={() => updateBookingStatus(bk.id, 'in_progress')}
+                                className="rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                              >
+                                Start Repair
+                              </button>
+                            )}
+                            {bk.status === 'in_progress' && (
+                              <button
+                                type="button"
+                                onClick={() => updateBookingStatus(bk.id, 'quality_check')}
+                                className="rounded-lg bg-[var(--success)] px-2.5 py-1.5 text-[11px] font-bold text-white"
+                              >
+                                QC
+                              </button>
+                            )}
+                            {bk.status === 'quality_check' && (
+                              <button
+                                type="button"
+                                onClick={() => updateBookingStatus(bk.id, 'ready')}
+                                className="rounded-lg bg-[var(--success)] px-2.5 py-1.5 text-[11px] font-bold text-white"
+                              >
+                                Pass QC
+                              </button>
+                            )}
+                            {bk.status === 'ready' && (
+                              <button
+                                type="button"
+                                onClick={() => updateBookingStatus(bk.id, 'completed')}
+                                className="rounded-lg bg-[var(--success)] px-2.5 py-1.5 text-[11px] font-bold text-white"
+                              >
+                                Handover
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             ) : (
-              garageBookings.map((bk) => (
+              bookingsPager.pagedItems.map((bk) => (
                 <div
                   key={bk.id}
                   className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3"
@@ -568,7 +808,7 @@ export const GarageApp: React.FC = () => {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="text-xs font-mono-num text-[var(--text-secondary)]">
-                        {bk.id} · {bk.date} at {bk.timeSlot}
+                        {bookingSerials.get(bk.id) || formatOrgSerial('BK', 1, bk.code)} · {bk.date} at {bk.timeSlot}
                       </div>
                       <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
                         {bk.riderName} — {bk.vehicleLabel}
@@ -696,34 +936,87 @@ export const GarageApp: React.FC = () => {
                 </div>
               ))
             )}
+            <PaginationBar
+              page={bookingsPager.page}
+              pageSize={bookingsPager.pageSize}
+              totalItems={bookingsPager.totalItems}
+              onPageChange={bookingsPager.setPage}
+              onPageSizeChange={bookingsPager.setPageSize}
+            />
           </div>
         )}
 
         {/* CUSTOMERS */}
         {section === 'customers' && (
           <div className="space-y-4">
+            <DataCollectionToolbar
+              search={customerSearch}
+              onSearchChange={setCustomerSearch}
+              searchPlaceholder="Search rider serial, name, or vehicle..."
+              totalCount={dueReminders.length}
+              filteredCount={filteredDueReminders.length}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+            />
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
               <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
                 Customers Due for 90-Day / 3,000 km Service
               </h3>
-              <div className="space-y-2 text-xs">
-                {[
-                  { name: 'Ananya Reddy', bike: 'Honda Activa 6G', due: 'Due Now (11,420 km)' },
-                  { name: 'Deepika Nair', bike: 'Honda Activa 6G', due: 'Due in 6 days' },
-                  { name: 'Sandeep Kumar', bike: 'Bajaj Pulsar 150', due: 'Overdue by 180 km' },
-                ].map((c) => (
-                  <div
-                    key={c.name}
-                    className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 py-3"
-                  >
-                    <div>
-                      <div className="font-bold text-[var(--text-primary)]">{c.name}</div>
-                      <div className="text-[var(--text-secondary)]">{c.bike}</div>
+              {viewMode === 'table' ? (
+                <div className="rounded-xl border border-[var(--border)] overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                      <tr>
+                        <th className="px-4 py-2.5 font-semibold">Serial No.</th>
+                        <th className="px-4 py-2.5 font-semibold">Customer</th>
+                        <th className="px-4 py-2.5 font-semibold">Vehicle</th>
+                        <th className="px-4 py-2.5 font-semibold text-right">Service Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {customersPager.pagedItems.map((c) => (
+                        <tr key={c.id}>
+                          <td className="px-4 py-2.5 font-mono-num font-bold text-[var(--primary)]">{c.serial}</td>
+                          <td className="px-4 py-2.5 font-semibold text-[var(--text-primary)]">{c.name}</td>
+                          <td className="px-4 py-2.5 text-[var(--text-secondary)]">{c.bike}</td>
+                          <td className="px-4 py-2.5 text-right font-semibold text-[var(--warning)]">{c.due}</td>
+                        </tr>
+                      ))}
+                      {customersPager.pagedItems.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-6 text-center text-[var(--text-secondary)]">
+                            No customers found for this branch yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                  {customersPager.pagedItems.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3.5 py-3"
+                    >
+                      <div>
+                        <div className="font-mono-num text-[10px] font-bold text-[var(--primary)]">{c.serial}</div>
+                        <div className="font-bold text-[var(--text-primary)]">{c.name}</div>
+                        <div className="text-[var(--text-secondary)]">{c.bike}</div>
+                      </div>
+                      <span className="text-[var(--warning)] font-bold">{c.due}</span>
                     </div>
-                    <span className="text-[var(--warning)] font-bold">{c.due}</span>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
+              <PaginationBar
+                compact
+                page={customersPager.page}
+                pageSize={customersPager.pageSize}
+                totalItems={customersPager.totalItems}
+                onPageChange={customersPager.setPage}
+                onPageSizeChange={customersPager.setPageSize}
+              />
               {garageComplaints.length > 0 && (
                 <div className="pt-2 border-t border-[var(--border)] text-xs font-semibold text-[var(--danger)]">
                   Active Quality Complaints: {garageComplaints.length} (Free rework policy applies)
@@ -818,44 +1111,132 @@ export const GarageApp: React.FC = () => {
                   )}
                 </form>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {garageMechs.map((m) => (
-                    <div
-                      key={m.id}
-                      className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
-                        <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
-                          {m.name}
-                        </h4>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setMechanicError(null);
-                            try {
-                              await updateMechanic(m.id, {
-                              status: m.status === 'available' ? 'busy' : 'available',
-                              });
-                            } catch (error) {
-                              setMechanicError(error instanceof Error ? error.message : 'Unable to update mechanic.');
-                            }
-                          }}
-                          className={`rounded-xl px-2.5 py-1 text-[11px] font-bold min-h-[32px] ${
-                            m.status === 'available'
-                              ? 'bg-[var(--success)]/12 text-[var(--success)]'
-                              : 'bg-[var(--warning)]/15 text-[var(--warning)]'
-                          }`}
-                        >
-                          {m.status.toUpperCase()}
-                        </button>
+                <DataCollectionToolbar
+                  search={mechSearch}
+                  onSearchChange={setMechSearch}
+                  searchPlaceholder="Search mechanic serial, name, skill, or phone..."
+                  totalCount={garageMechs.length}
+                  filteredCount={filteredMechs.length}
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                  filters={[
+                    {
+                      id: 'mech-status',
+                      label: 'Status',
+                      value: mechStatusFilter,
+                      onChange: setMechStatusFilter,
+                      options: [
+                        { value: 'all', label: 'All statuses' },
+                        { value: 'available', label: 'Available' },
+                        { value: 'busy', label: 'Busy' },
+                      ],
+                    },
+                  ]}
+                />
+
+                {viewMode === 'table' ? (
+                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Serial No.</th>
+                          <th className="px-4 py-3 font-semibold">Name</th>
+                          <th className="px-4 py-3 font-semibold">Skill</th>
+                          <th className="px-4 py-3 font-semibold">Phone</th>
+                          <th className="px-4 py-3 font-semibold text-right">Completed</th>
+                          <th className="px-4 py-3 font-semibold text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {mechsPager.pagedItems.map((m) => (
+                          <tr key={m.id}>
+                            <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)]">
+                              {mechSerials.get(m.id) || formatOrgSerial('MEC', 1)}
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">{m.name}</td>
+                            <td className="px-4 py-3 text-[var(--text-secondary)]">{m.skill}</td>
+                            <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)]">{m.phone}</td>
+                            <td className="px-4 py-3 font-mono-num text-right">{m.completedJobsCount}</td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setMechanicError(null);
+                                  try {
+                                    await updateMechanic(m.id, {
+                                      status: m.status === 'available' ? 'busy' : 'available',
+                                    });
+                                  } catch (error) {
+                                    setMechanicError(error instanceof Error ? error.message : 'Unable to update mechanic.');
+                                  }
+                                }}
+                                className={`rounded-xl px-2.5 py-1 text-[11px] font-bold ${
+                                  m.status === 'available'
+                                    ? 'bg-[var(--success)]/12 text-[var(--success)]'
+                                    : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                                }`}
+                              >
+                                {m.status.toUpperCase()}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {mechsPager.pagedItems.map((m) => (
+                      <div
+                        key={m.id}
+                        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] font-mono-num font-bold text-[var(--primary)]">
+                              {mechSerials.get(m.id) || formatOrgSerial('MEC', 1)}
+                            </div>
+                            <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
+                              {m.name}
+                            </h4>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setMechanicError(null);
+                              try {
+                                await updateMechanic(m.id, {
+                                  status: m.status === 'available' ? 'busy' : 'available',
+                                });
+                              } catch (error) {
+                                setMechanicError(error instanceof Error ? error.message : 'Unable to update mechanic.');
+                              }
+                            }}
+                            className={`rounded-xl px-2.5 py-1 text-[11px] font-bold min-h-[32px] ${
+                              m.status === 'available'
+                                ? 'bg-[var(--success)]/12 text-[var(--success)]'
+                                : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                            }`}
+                          >
+                            {m.status.toUpperCase()}
+                          </button>
+                        </div>
+                        <p className="text-xs text-[var(--text-secondary)]">{m.skill}</p>
+                        <p className="text-xs font-mono-num text-[var(--text-secondary)]">
+                          {m.phone} · {m.completedJobsCount} completed jobs
+                        </p>
                       </div>
-                      <p className="text-xs text-[var(--text-secondary)]">{m.skill}</p>
-                      <p className="text-xs font-mono-num text-[var(--text-secondary)]">
-                        {m.phone} · {m.completedJobsCount} completed jobs
-                      </p>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
+                <PaginationBar
+                  compact
+                  page={mechsPager.page}
+                  pageSize={mechsPager.pageSize}
+                  totalItems={mechsPager.totalItems}
+                  onPageChange={mechsPager.setPage}
+                  onPageSizeChange={mechsPager.setPageSize}
+                />
               </div>
             )}
 
@@ -918,31 +1299,82 @@ export const GarageApp: React.FC = () => {
                   <p className="text-xs text-[var(--text-secondary)]">Subscription plans are currently unavailable.</p>
                 )}
 
-                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
-                  <h4 className="font-display text-sm font-bold text-[var(--text-primary)] mb-3">
-                    Payment History
-                  </h4>
-                  <div className="space-y-2 text-xs">
-                    {garageInvoices.length === 0 && (
-                      <p className="text-[var(--text-secondary)]">No subscription invoices yet.</p>
-                    )}
-                    {garageInvoices.map((inv) => (
-                      <div
-                        key={inv.id}
-                        className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5"
-                      >
-                        <div>
-                          <span className="font-mono-num font-semibold text-[var(--text-primary)]">
-                            {inv.id}
-                          </span>{' '}
-                          · {inv.planName} · {inv.date}
-                        </div>
-                        <div className="font-mono-num font-bold text-[var(--success)]">
-                          ₹{inv.amount.toLocaleString('en-IN')} · {inv.status.toUpperCase()} · renews {inv.renewalDate}
-                        </div>
-                      </div>
-                    ))}
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                      Payment History
+                    </h4>
                   </div>
+                  <DataCollectionToolbar
+                    search={invoiceSearch}
+                    onSearchChange={setInvoiceSearch}
+                    searchPlaceholder="Search invoice serial, plan or date..."
+                    totalCount={garageInvoices.length}
+                    filteredCount={filteredInvoices.length}
+                    viewMode={viewMode}
+                    onViewModeChange={setViewMode}
+                  />
+                  {filteredInvoices.length === 0 ? (
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {garageInvoices.length === 0 ? 'No subscription invoices yet.' : 'No invoices match your search.'}
+                    </p>
+                  ) : viewMode === 'table' ? (
+                    <div className="rounded-xl border border-[var(--border)] overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                          <tr>
+                            <th className="px-4 py-2.5 font-semibold">Invoice Serial</th>
+                            <th className="px-4 py-2.5 font-semibold">Plan</th>
+                            <th className="px-4 py-2.5 font-semibold">Date</th>
+                            <th className="px-4 py-2.5 font-semibold">Renewal</th>
+                            <th className="px-4 py-2.5 font-semibold text-right">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border)]">
+                          {invoicesPager.pagedItems.map((inv) => (
+                            <tr key={inv.id}>
+                              <td className="px-4 py-2.5 font-mono-num font-bold text-[var(--primary)]">
+                                {invoiceSerials.get(inv.id) || formatOrgSerial('INV', 1, inv.id)}
+                              </td>
+                              <td className="px-4 py-2.5 font-semibold text-[var(--text-primary)]">{inv.planName}</td>
+                              <td className="px-4 py-2.5 font-mono-num text-[var(--text-secondary)]">{inv.date}</td>
+                              <td className="px-4 py-2.5 font-mono-num text-[var(--text-secondary)]">{inv.renewalDate}</td>
+                              <td className="px-4 py-2.5 text-right font-mono-num font-bold text-[var(--success)]">
+                                ₹{inv.amount.toLocaleString('en-IN')} · {inv.status.toUpperCase()}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                      {invoicesPager.pagedItems.map((inv) => (
+                        <div
+                          key={inv.id}
+                          className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5"
+                        >
+                          <div>
+                            <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                              {invoiceSerials.get(inv.id) || formatOrgSerial('INV', 1, inv.id)}
+                            </span>{' '}
+                            · {inv.planName} · {inv.date}
+                          </div>
+                          <div className="font-mono-num font-bold text-[var(--success)]">
+                            ₹{inv.amount.toLocaleString('en-IN')} · {inv.status.toUpperCase()} · renews {inv.renewalDate}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <PaginationBar
+                    compact
+                    page={invoicesPager.page}
+                    pageSize={invoicesPager.pageSize}
+                    totalItems={invoicesPager.totalItems}
+                    onPageChange={invoicesPager.setPage}
+                    onPageSizeChange={invoicesPager.setPageSize}
+                  />
                 </div>
               </div>
             )}

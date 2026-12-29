@@ -19,6 +19,7 @@ import { HyderabadMap } from '../../components/maps/HyderabadMap';
 import { Motorcycle3D } from '../../components/three/Motorcycle3D';
 import { apiClient } from '../../services/apiClient';
 import { openRazorpayCheckout, RazorpayPaymentResponse } from '../../services/razorpayCheckout';
+import { formatOrgSerial } from '../../utils/serial';
 
 interface RiderSOSModalProps {
   open: boolean;
@@ -259,7 +260,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
       open={open}
       onClose={onClose}
       maxWidthClass="max-w-2xl"
-      title={latestRiderSOS ? `Emergency Dispatch · ${latestRiderSOS.id}` : 'Confirm Roadside SOS'}
+      title={latestRiderSOS ? `Emergency Dispatch · ${formatOrgSerial('SOS', 1, latestRiderSOS.code)}` : 'Confirm Roadside SOS'}
       subtitle={
         selectedVehicle
           ? `${selectedVehicle.brand} ${selectedVehicle.model} · ${selectedVehicle.regNumber}`

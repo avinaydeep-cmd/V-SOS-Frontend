@@ -16,6 +16,7 @@ import { HYDERABAD_AREAS } from '../../data/seedData';
 import { LanguageCode } from '../../types/bikesos';
 import { nativeBridge } from '../../services/nativeBridge';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
+import { formatOrgSerial } from '../../utils/serial';
 
 export const RiderProfile: React.FC = () => {
   const {
@@ -226,7 +227,7 @@ export const RiderProfile: React.FC = () => {
             <p className="text-xs text-[var(--text-secondary)]">No SOS incidents logged yet.</p>
           ) : (
             <div className="space-y-2">
-              {mySOS.map((s) => (
+              {mySOS.map((s, idx) => (
                 <div
                   key={s.id}
                   className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-xs space-y-2"
@@ -234,7 +235,7 @@ export const RiderProfile: React.FC = () => {
                   <div className="flex justify-between gap-2">
                     <div>
                       <div className="font-bold text-[var(--text-primary)] font-mono-num">
-                        {s.id} · {s.area}
+                        {formatOrgSerial('SOS', idx + 1, s.code)} · {s.area}
                       </div>
                       <div className="text-[var(--text-secondary)]">{s.issueSummary}</div>
                     </div>
@@ -314,7 +315,7 @@ export const RiderProfile: React.FC = () => {
               </h4>
             </div>
             <span className="font-mono-num text-xs font-semibold text-[var(--success)]">
-              {activeTicket ? `Ticket ${activeTicket.displayId || activeTicket.id}` : 'No open ticket'}
+              {activeTicket ? `Ticket ${formatOrgSerial('TKT', 1, activeTicket.displayId)}` : 'No open ticket'}
             </span>
           </div>
 

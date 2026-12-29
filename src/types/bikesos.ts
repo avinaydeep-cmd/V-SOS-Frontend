@@ -166,6 +166,7 @@ export interface SOSTimelineEvent {
 
 export interface SOSRequest {
   id: string;
+  code?: string;
   riderId: string;
   riderName: string;
   vehicleId: string;
@@ -227,6 +228,7 @@ export interface RequestedSpare {
 
 export interface ServiceBooking {
   id: string;
+  code?: string;
   riderId: string;
   riderName: string;
   riderPhoneMasked: string;
@@ -358,6 +360,7 @@ export interface SparePartCheckoutRecord {
 
 export interface RefundRecord {
   id: string;
+  code?: string;
   sosRequestId: string;
   riderId: string;
   riderName: string;
@@ -371,6 +374,7 @@ export interface RefundRecord {
 
 export interface Complaint {
   id: string;
+  code?: string;
   riderId: string;
   riderName: string;
   outletId: string;
@@ -403,7 +407,25 @@ export interface SubscriptionPlan {
   cadence: 'MONTHLY' | 'YEARLY';
   priceInr: number;
   isLaunch: boolean;
+  isActive?: boolean;
   description?: string | null;
+}
+
+export interface SystemSettingRecord {
+  id: string;
+  key: string;
+  value: string;
+  description?: string | null;
+  updatedAt?: string;
+}
+
+export interface AnnouncementRecord {
+  id: string;
+  title: string;
+  body: string;
+  targetRole?: string | null;
+  active: boolean;
+  createdAt?: string;
 }
 
 export interface AppNotification {

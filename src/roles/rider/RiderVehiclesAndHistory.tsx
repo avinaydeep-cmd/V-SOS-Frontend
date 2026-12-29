@@ -12,6 +12,8 @@ import {
 import { useAppState } from '../../context/AppStateContext';
 import { BRAND_MODELS, IMAGES } from '../../data/seedData';
 import { Vehicle } from '../../types/bikesos';
+import { DataCollectionToolbar, PaginationBar, usePagination } from '../../components/common/DataTableControls';
+import { formatOrgSerial } from '../../utils/serial';
 
 export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = ({
   onBookService,
@@ -28,6 +30,7 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
   } = useAppState();
 
   const [tab, setTab] = useState<'history' | 'vehicles' | 'reminders'>('history');
+  const [historySearch, setHistorySearch] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [brand, setBrand] = useState('Honda');
   const [model, setModel] = useState('Shine 125');
@@ -42,6 +45,12 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
   const vehicleHistory = selectedVehicle ? history.filter((h) => h.vehicleId === selectedVehicle.id) : [];
+  const filteredHistory = vehicleHistory.filter((rec) => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${rec.serviceCategory} ${rec.outletName} ${rec.invoiceId} ${rec.date}`.toLowerCase().includes(q);
+  });
+  const historyPager = usePagination(filteredHistory, 5, [historySearch, selectedVehicle?.id]);
 
   const saveReminderIntervals = (vehicle: Vehicle) => {
     const draft = reminderDrafts[vehicle.id];
@@ -188,7 +197,15 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
               </button>
             </div>
           ) : (
-            vehicleHistory.map((rec) => (
+            <>
+              <DataCollectionToolbar
+                search={historySearch}
+                onSearchChange={setHistorySearch}
+                searchPlaceholder="Search history by service, outlet, or invoice..."
+                totalCount={vehicleHistory.length}
+                filteredCount={filteredHistory.length}
+              />
+              {historyPager.pagedItems.map((rec, idx) => (
               <div
                 key={rec.id}
                 className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3"
@@ -211,7 +228,7 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                       ₹{rec.cost.toLocaleString('en-IN')}
                     </div>
                     <div className="text-[11px] text-[var(--text-secondary)] font-mono-num">
-                      {rec.invoiceId}
+                      {formatOrgSerial('INV', (historyPager.page - 1) * historyPager.pageSize + idx + 1, rec.invoiceId)}
                     </div>
                   </div>
                 </div>
@@ -243,7 +260,15 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                   </button>
                 </div>
               </div>
-            ))
+              ))}
+              <PaginationBar
+                compact
+                page={historyPager.page}
+                pageSize={historyPager.pageSize}
+                totalItems={historyPager.totalItems}
+                onPageChange={historyPager.setPage}
+              />
+            </>
           )}
         </div>
       )}

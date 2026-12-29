@@ -17,6 +17,8 @@ import {
 import { COMMON_SPARE_PARTS, IMAGES, SERVICE_TYPES, TIME_SLOTS } from '../../data/seedData';
 import { ServiceOutlet } from '../../types/bikesos';
 import { BottomSheet } from '../../components/mobile/BottomSheet';
+import { PaginationBar, usePagination } from '../../components/common/DataTableControls';
+import { buildSerialLookup, formatOrgSerial } from '../../utils/serial';
 import { apiClient } from '../../services/apiClient';
 
 const getTomorrowDate = () => {
@@ -159,7 +161,23 @@ export const RiderServiceModule: React.FC = () => {
     searchQuery,
   ]);
 
-  const riderBookings = bookings.filter((b) => b.riderId === riderProfile.id);
+  const riderBookings = useMemo(
+    () => bookings.filter((b) => b.riderId === riderProfile.id),
+    [bookings, riderProfile.id]
+  );
+  const bookingSerials = useMemo(
+    () => buildSerialLookup(bookings, 'BK', (item) => item.code),
+    [bookings]
+  );
+  const outletsPager = usePagination(filteredOutlets, 6, [
+    radiusKm,
+    outletFilter,
+    onlyOpen,
+    onlySOS,
+    onlySpares,
+    searchQuery,
+  ]);
+  const bookingsPager = usePagination(riderBookings, 6, [riderProfile.id]);
   const selectedService = selectedOutlet?.serviceCatalog?.find((service) => service.id === serviceId);
   const demoPartsTotal = selectedParts.reduce((sum, partName) => {
     const part = COMMON_SPARE_PARTS.find((item) => item.name === partName);
@@ -371,8 +389,9 @@ export const RiderServiceModule: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4">
-              {filteredOutlets.map(({ outlet, straight, road }) => (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4">
+                {outletsPager.pagedItems.map(({ outlet, straight, road }) => (
                 <div
                   key={outlet.id}
                   className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm"
@@ -448,6 +467,15 @@ export const RiderServiceModule: React.FC = () => {
                   </div>
                 </div>
               ))}
+              </div>
+              <PaginationBar
+                compact
+                page={outletsPager.page}
+                pageSize={outletsPager.pageSize}
+                totalItems={outletsPager.totalItems}
+                onPageChange={outletsPager.setPage}
+                onPageSizeChange={outletsPager.setPageSize}
+              />
             </div>
           )}
         </>
@@ -460,7 +488,7 @@ export const RiderServiceModule: React.FC = () => {
               No service bookings yet. Discover a nearby showroom or garage to book.
             </div>
           ) : (
-            riderBookings.map((bk) => (
+            bookingsPager.pagedItems.map((bk, idx) => (
               <div
                 key={bk.id}
                 className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3"
@@ -468,7 +496,10 @@ export const RiderServiceModule: React.FC = () => {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                      <span className="font-mono-num text-[var(--text-primary)] font-bold">{bk.id}</span>
+                      <span className="font-mono-num text-[var(--text-primary)] font-bold">
+                        {bookingSerials.get(bk.id) ||
+                          formatOrgSerial('BK', (bookingsPager.page - 1) * bookingsPager.pageSize + idx + 1, bk.code)}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span>
                         {bk.date} at {bk.timeSlot}
@@ -586,6 +617,14 @@ export const RiderServiceModule: React.FC = () => {
               </div>
             ))
           )}
+          <PaginationBar
+            compact
+            page={bookingsPager.page}
+            pageSize={bookingsPager.pageSize}
+            totalItems={bookingsPager.totalItems}
+            onPageChange={bookingsPager.setPage}
+            onPageSizeChange={bookingsPager.setPageSize}
+          />
         </div>
       )}
 
@@ -851,9 +890,14 @@ export const RiderServiceModule: React.FC = () => {
                     Booking Sent to {selectedOutlet.name}
                   </h4>
                   <p className="text-xs text-[var(--text-secondary)] mt-1">
-                    Booking ID{' '}
+                    Booking Serial{' '}
                     <span className="font-mono-num font-semibold text-[var(--text-primary)]">
-                      {lastCreatedBookingId}
+                      {(lastCreatedBookingId && bookingSerials.get(lastCreatedBookingId)) ||
+                        formatOrgSerial(
+                          'BK',
+                          bookings.length || 1,
+                          bookings.find((b) => b.id === lastCreatedBookingId)?.code
+                        )}
                     </span>{' '}
                     · {date} at {timeSlot}
                   </p>

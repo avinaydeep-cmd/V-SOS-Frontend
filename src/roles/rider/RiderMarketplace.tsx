@@ -12,8 +12,10 @@ import { useAppState } from '../../context/AppStateContext';
 import { BRAND_MODELS, HYDERABAD_AREAS } from '../../data/seedData';
 import { MarketplaceVehicle } from '../../types/bikesos';
 import { BottomSheet } from '../../components/mobile/BottomSheet';
+import { PaginationBar, usePagination } from '../../components/common/DataTableControls';
 import { SmartImage } from '../../components/common/SmartImage';
 import { Motorcycle3D } from '../../components/three/Motorcycle3D';
+import { formatOrgSerial } from '../../utils/serial';
 
 export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell' }> = ({
   initialTab = 'buy',
@@ -86,11 +88,18 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
 
   const myListings = myMarketplaceListings;
 
-  const filteredSpares = sparesCatalog.filter(
-    (s) =>
-      !sparesSearch.trim() ||
-      `${s.name} ${s.brand} ${s.compatibleModels.join(' ')}`.toLowerCase().includes(sparesSearch.toLowerCase())
+  const filteredSpares = useMemo(
+    () =>
+      sparesCatalog.filter(
+        (s) =>
+          !sparesSearch.trim() ||
+          `${s.name} ${s.brand} ${s.compatibleModels.join(' ')}`.toLowerCase().includes(sparesSearch.toLowerCase())
+      ),
+    [sparesCatalog, sparesSearch]
   );
+
+  const listingsPager = usePagination(approvedListings, 6, [condFilter, catFilter, search]);
+  const sparesPager = usePagination(filteredSpares, 8, [sparesSearch]);
 
   const toggleCompare = (id: string) => {
     setCompareIds((prev) =>
@@ -273,7 +282,7 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
           )}
 
           <div className="grid grid-cols-1 gap-4">
-            {approvedListings.map((bike) => {
+            {listingsPager.pagedItems.map((bike, idx) => {
               const isFav = favoriteListingIds.includes(bike.id);
               const isCompared = compareIds.includes(bike.id);
               return (
@@ -300,6 +309,10 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                   <div className="p-4 space-y-3">
                     <div>
                       <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                        <span className="font-mono-num font-bold text-[var(--primary)]">
+                          {formatOrgSerial('MKT', (listingsPager.page - 1) * listingsPager.pageSize + idx + 1)}
+                        </span>
+                        <span aria-hidden="true">·</span>
                         <span>
                           {bike.condition} {bike.category}
                         </span>
@@ -353,6 +366,14 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
               );
             })}
           </div>
+          <PaginationBar
+            compact
+            page={listingsPager.page}
+            pageSize={listingsPager.pageSize}
+            totalItems={listingsPager.totalItems}
+            onPageChange={listingsPager.setPage}
+            onPageSizeChange={listingsPager.setPageSize}
+          />
         </div>
       )}
 
@@ -377,7 +398,7 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                   No matching spare parts are currently available from partner shops.
                 </p>
               )}
-              {filteredSpares.map((part) => (
+              {sparesPager.pagedItems.map((part) => (
                 <div
                   key={part.id}
                   className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden flex flex-col justify-between"
@@ -428,6 +449,14 @@ export const RiderMarketplace: React.FC<{ initialTab?: 'buy' | 'spares' | 'sell'
                 </div>
               ))}
             </div>
+            <PaginationBar
+              compact
+              page={sparesPager.page}
+              pageSize={sparesPager.pageSize}
+              totalItems={sparesPager.totalItems}
+              onPageChange={sparesPager.setPage}
+              onPageSizeChange={sparesPager.setPageSize}
+            />
           </div>
 
           <div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -26,11 +26,13 @@ import { useAppState } from '../../context/AppStateContext';
 import { useTheme } from '../../context/ThemeContext';
 import { RequestedSpare } from '../../types/bikesos';
 import { DesktopSidebarShell, DesktopNavGroup } from '../../components/desktop/DesktopSidebarShell';
+import { AdminViewMode, DataCollectionToolbar, PaginationBar, usePagination } from '../../components/common/DataTableControls';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { BranchCapacitySettings } from '../../components/partner/BranchCapacitySettings';
 import { BranchScheduleSettings } from '../../components/partner/BranchScheduleSettings';
 import { BranchServiceCatalogSettings } from '../../components/partner/BranchServiceCatalogSettings';
 import { BranchSpareInventorySettings } from '../../components/partner/BranchSpareInventorySettings';
+import { buildSerialLookup, formatOrgSerial } from '../../utils/serial';
 
 type ManagerSection =
   | 'overview'
@@ -86,6 +88,119 @@ export const ManagerApp: React.FC = () => {
   const [supervisorStatusError, setSupervisorStatusError] = useState<string | null>(null);
   const [subscriptionSavingId, setSubscriptionSavingId] = useState<string | null>(null);
   const [spareEtaDrafts, setSpareEtaDrafts] = useState<Record<string, string>>({});
+  const [jobSearch, setJobSearch] = useState('');
+  const [jobStatusFilter, setJobStatusFilter] = useState('all');
+  const [teamSearch, setTeamSearch] = useState('');
+  const [branchTabSearch, setBranchTabSearch] = useState('');
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [viewMode, setViewMode] = useState<AdminViewMode>('table');
+
+  const safeBranchId = branch?.id || '';
+  const safeBranchName = branch?.name || '';
+
+  const bookingSerials = useMemo(
+    () => buildSerialLookup(bookings, 'BK', (item) => item.code),
+    [bookings]
+  );
+  const invoiceSerials = useMemo(
+    () => buildSerialLookup(invoices, 'INV', (item) => item.id),
+    [invoices]
+  );
+  const showroomSerials = useMemo(() => buildSerialLookup(showrooms, 'SHW'), [showrooms]);
+  const supSerials = useMemo(() => buildSerialLookup(supervisors, 'SUP'), [supervisors]);
+
+  const branchBookings = useMemo(
+    () => bookings.filter((b) => b.outletId === safeBranchId),
+    [bookings, safeBranchId]
+  );
+  const filteredBranchBookings = useMemo(() => {
+    const q = jobSearch.trim().toLowerCase();
+    return branchBookings.filter((b) => {
+      if (jobStatusFilter !== 'all' && b.status !== jobStatusFilter) return false;
+      if (!q) return true;
+      return (
+        (bookingSerials.get(b.id) || '').toLowerCase().includes(q) ||
+        b.riderName.toLowerCase().includes(q) ||
+        b.vehicleLabel.toLowerCase().includes(q) ||
+        b.serviceType.toLowerCase().includes(q)
+      );
+    });
+  }, [branchBookings, jobSearch, jobStatusFilter, bookingSerials]);
+  const jobsPager = usePagination(filteredBranchBookings, 10, [jobSearch, jobStatusFilter, safeBranchId]);
+
+  const branchSupervisors = useMemo(
+    () => supervisors.filter((s) => s.branchId === safeBranchId),
+    [supervisors, safeBranchId]
+  );
+  const filteredTeamSupervisors = useMemo(() => {
+    const q = teamSearch.trim().toLowerCase();
+    if (!q) return branchSupervisors;
+    return branchSupervisors.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.phone.toLowerCase().includes(q) ||
+        (supSerials.get(s.id) || '').toLowerCase().includes(q)
+    );
+  }, [branchSupervisors, teamSearch, supSerials]);
+  const teamPager = usePagination(filteredTeamSupervisors, 8, [teamSearch, safeBranchId]);
+
+  const filteredShowrooms = useMemo(() => {
+    const q = branchTabSearch.trim().toLowerCase();
+    if (!q) return showrooms;
+    return showrooms.filter(
+      (b) =>
+        b.name.toLowerCase().includes(q) ||
+        b.area.toLowerCase().includes(q) ||
+        (b.brand || '').toLowerCase().includes(q) ||
+        (showroomSerials.get(b.id) || '').toLowerCase().includes(q)
+    );
+  }, [showrooms, branchTabSearch, showroomSerials]);
+  const branchesPager = usePagination(filteredShowrooms, 8, [branchTabSearch]);
+
+  const filteredBranchCustomers = useMemo(() => {
+    const q = branchTabSearch.trim().toLowerCase();
+    if (!q) return branchBookings;
+    return branchBookings.filter(
+      (b) =>
+        (bookingSerials.get(b.id) || '').toLowerCase().includes(q) ||
+        b.riderName.toLowerCase().includes(q) ||
+        b.vehicleLabel.toLowerCase().includes(q) ||
+        b.serviceType.toLowerCase().includes(q)
+    );
+  }, [branchBookings, branchTabSearch, bookingSerials]);
+  const branchCustomersPager = usePagination(filteredBranchCustomers, 10, [branchTabSearch, safeBranchId]);
+
+  const branchHistory = useMemo(
+    () => history.filter((h) => h.outletName === safeBranchName),
+    [history, safeBranchName]
+  );
+  const filteredBranchHistory = useMemo(() => {
+    const q = branchTabSearch.trim().toLowerCase();
+    if (!q) return branchHistory;
+    return branchHistory.filter(
+      (h) =>
+        formatOrgSerial('INV', 1, h.invoiceId).toLowerCase().includes(q) ||
+        h.vehicleLabel.toLowerCase().includes(q) ||
+        h.serviceCategory.toLowerCase().includes(q)
+    );
+  }, [branchHistory, branchTabSearch]);
+  const historyPager = usePagination(filteredBranchHistory, 10, [branchTabSearch, safeBranchName]);
+
+  const branchInvoices = useMemo(
+    () => invoices.filter((inv) => inv.outletId === safeBranchId),
+    [invoices, safeBranchId]
+  );
+  const filteredBranchInvoices = useMemo(() => {
+    const q = invoiceSearch.trim().toLowerCase();
+    if (!q) return branchInvoices;
+    return branchInvoices.filter(
+      (inv) =>
+        (invoiceSerials.get(inv.id) || '').toLowerCase().includes(q) ||
+        inv.planName.toLowerCase().includes(q) ||
+        inv.date.toLowerCase().includes(q)
+    );
+  }, [branchInvoices, invoiceSearch, invoiceSerials]);
+  const invoicesPager = usePagination(filteredBranchInvoices, 10, [invoiceSearch, safeBranchId]);
 
   if (!branch) {
     return (
@@ -110,7 +225,6 @@ export const ManagerApp: React.FC = () => {
     );
   }
 
-  const branchBookings = bookings.filter((b) => b.outletId === branch.id);
   const pendingBookings = branchBookings.filter((b) => b.status === 'pending' || !b.supervisorId);
   const activeJobs = branchBookings.filter((b) =>
     ['not_started', 'inspection', 'in_progress', 'waiting_for_parts', 'waiting_for_approval', 'quality_check', 'ready'].includes(
@@ -121,7 +235,6 @@ export const ManagerApp: React.FC = () => {
   const waitingApproval = branchBookings.filter((b) => b.status === 'waiting_for_approval');
   const completedJobs = branchBookings.filter((b) => b.status === 'completed');
 
-  const branchSupervisors = supervisors.filter((s) => s.branchId === branch.id);
   const extraSupervisors = branchSupervisors.filter((supervisor) => supervisor.isExtraSeat);
   const extraSups = extraSupervisors.length;
   const monthlyBranchPlan = subscriptionPlans.find(
@@ -142,9 +255,6 @@ export const ManagerApp: React.FC = () => {
     (yearlyBranchPlan?.priceInr || 0) + extraSups * (yearlyExtraPlan?.priceInr || 0);
   const selectedBranchPlan = billingCadence === 'Monthly' ? monthlyBranchPlan : yearlyBranchPlan;
   const selectedExtraPlan = billingCadence === 'Monthly' ? monthlyExtraPlan : yearlyExtraPlan;
-
-  const branchInvoices = invoices.filter((inv) => inv.outletId === branch.id);
-  const branchHistory = history.filter((h) => h.outletName === branch.name);
 
   const handleSpareReply = (
     bookingId: string,
@@ -289,7 +399,7 @@ export const ManagerApp: React.FC = () => {
                   >
                     <div>
                       <div className="text-xs font-mono-num font-bold text-[var(--warning)]">
-                        {bk.id} · {bk.date} {bk.timeSlot}
+                        {bookingSerials.get(bk.id) || formatOrgSerial('BK', 1, bk.code)} · {bk.date} {bk.timeSlot}
                       </div>
                       <div className="font-bold text-sm text-[var(--text-primary)]">
                         {bk.riderName} · {bk.vehicleLabel}
@@ -344,7 +454,101 @@ export const ManagerApp: React.FC = () => {
         {/* JOBS & SPARES Q&A */}
         {section === 'jobs' && (
           <div className="space-y-4">
-            {branchBookings.map((bk) => (
+            <DataCollectionToolbar
+              search={jobSearch}
+              onSearchChange={setJobSearch}
+              searchPlaceholder="Search serial no., rider, vehicle, or service..."
+              totalCount={branchBookings.length}
+              filteredCount={filteredBranchBookings.length}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              filters={[
+                {
+                  id: 'manager-job-status',
+                  label: 'Status',
+                  value: jobStatusFilter,
+                  onChange: setJobStatusFilter,
+                  options: [
+                    { value: 'all', label: 'All statuses' },
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'confirmed', label: 'Confirmed' },
+                    { value: 'in_progress', label: 'In Progress' },
+                    { value: 'waiting_for_parts', label: 'Waiting for Parts' },
+                    { value: 'waiting_for_approval', label: 'Waiting Approval' },
+                    { value: 'completed', label: 'Completed' },
+                  ],
+                },
+              ]}
+            />
+            {viewMode === 'table' ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Serial No.</th>
+                      <th className="px-4 py-3 font-semibold">Rider / Vehicle</th>
+                      <th className="px-4 py-3 font-semibold">Service</th>
+                      <th className="px-4 py-3 font-semibold">Slot</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 font-semibold">Assign Supervisor</th>
+                      <th className="px-4 py-3 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {jobsPager.pagedItems.map((bk) => (
+                      <tr key={bk.id} className="hover:bg-[var(--surface-secondary)]/50">
+                        <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)] whitespace-nowrap">
+                          {bookingSerials.get(bk.id) || formatOrgSerial('BK', 1, bk.code)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-[var(--text-primary)]">{bk.riderName}</div>
+                          <div className="text-[var(--text-secondary)]">{bk.vehicleLabel}</div>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--text-secondary)]">{bk.serviceType}</td>
+                        <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)] whitespace-nowrap">
+                          {bk.date} · {bk.timeSlot}
+                        </td>
+                        <td className="px-4 py-3 font-mono-num font-bold uppercase text-[var(--warning)] whitespace-nowrap">
+                          {bk.status.replace(/_/g, ' ')}
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            value={bk.supervisorId || ''}
+                            onChange={(e) => {
+                              if (e.target.value) assignSupervisorToBooking(bk.id, e.target.value);
+                            }}
+                            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] px-2 text-[11px]"
+                          >
+                            <option value="">Select…</option>
+                            {branchSupervisors
+                              .filter((s) => s.active)
+                              .map((sup) => (
+                                <option key={sup.id} value={sup.id}>
+                                  {sup.name} ({sup.assignedJobsCount})
+                                </option>
+                              ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          {bk.status === 'pending' ? (
+                            <button
+                              type="button"
+                              onClick={() => updateBookingStatus(bk.id, 'declined')}
+                              className="rounded-lg border border-[var(--danger)]/45 px-2.5 py-1 text-[11px] font-semibold text-[var(--danger)]"
+                            >
+                              Decline
+                            </button>
+                          ) : (
+                            <span className="text-[var(--text-secondary)]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              jobsPager.pagedItems.map((bk) => (
               <div
                 key={bk.id}
                 className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 shadow-sm space-y-3"
@@ -352,7 +556,7 @@ export const ManagerApp: React.FC = () => {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="text-xs font-mono-num text-[var(--text-secondary)]">
-                      {bk.id} · {bk.date} at {bk.timeSlot} · {bk.riderPhoneMasked}
+                      {bookingSerials.get(bk.id) || formatOrgSerial('BK', 1, bk.code)} · {bk.date} at {bk.timeSlot} · {bk.riderPhoneMasked}
                     </div>
                     <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
                       {bk.riderName} — {bk.vehicleLabel}
@@ -443,7 +647,15 @@ export const ManagerApp: React.FC = () => {
                   )}
                 </div>
               </div>
-            ))}
+            ))
+            )}
+            <PaginationBar
+              page={jobsPager.page}
+              pageSize={jobsPager.pageSize}
+              totalItems={jobsPager.totalItems}
+              onPageChange={jobsPager.setPage}
+              onPageSizeChange={jobsPager.setPageSize}
+            />
           </div>
         )}
 
@@ -542,64 +754,146 @@ export const ManagerApp: React.FC = () => {
               )}
             </form>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {supervisorStatusError && (
-                <p role="alert" className="md:col-span-2 text-xs text-[var(--danger)]">
-                  {supervisorStatusError}
-                </p>
-              )}
-              {branchSupervisors.map((sup) => (
-                <div
-                  key={sup.id}
-                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
-                        {sup.name}
-                      </h4>
-                      <p className="text-xs font-mono-num text-[var(--text-secondary)]">{sup.phone}</p>
+            <DataCollectionToolbar
+              search={teamSearch}
+              onSearchChange={setTeamSearch}
+              searchPlaceholder="Search supervisor serial, name, or mobile..."
+              totalCount={branchSupervisors.length}
+              filteredCount={filteredTeamSupervisors.length}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+            />
+
+            {supervisorStatusError && (
+              <p role="alert" className="text-xs text-[var(--danger)]">
+                {supervisorStatusError}
+              </p>
+            )}
+
+            {viewMode === 'table' ? (
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Serial No.</th>
+                      <th className="px-4 py-3 font-semibold">Supervisor</th>
+                      <th className="px-4 py-3 font-semibold">Mobile</th>
+                      <th className="px-4 py-3 font-semibold text-right">Assigned</th>
+                      <th className="px-4 py-3 font-semibold text-right">Completed</th>
+                      <th className="px-4 py-3 font-semibold text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {teamPager.pagedItems.map((sup) => (
+                      <tr key={sup.id}>
+                        <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)]">
+                          {supSerials.get(sup.id) || formatOrgSerial('SUP', 1)}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">{sup.name}</td>
+                        <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)]">{sup.phone}</td>
+                        <td className="px-4 py-3 font-mono-num text-right">{sup.assignedJobsCount}</td>
+                        <td className="px-4 py-3 font-mono-num text-right">{sup.completedJobsCount}</td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            disabled={supervisorStatusSavingId === sup.id}
+                            onClick={async () => {
+                              setSupervisorStatusSavingId(sup.id);
+                              setSupervisorStatusError(null);
+                              try {
+                                await updateSupervisor(sup.id, { active: !sup.active });
+                              } catch (error) {
+                                setSupervisorStatusError(
+                                  error instanceof Error ? error.message : 'Unable to update supervisor status.'
+                                );
+                              } finally {
+                                setSupervisorStatusSavingId(null);
+                              }
+                            }}
+                            className={`rounded-xl px-2.5 py-1 text-[11px] font-bold ${
+                              sup.active
+                                ? 'bg-[var(--success)]/12 text-[var(--success)]'
+                                : 'bg-[var(--danger)]/12 text-[var(--danger)]'
+                            } disabled:opacity-50`}
+                          >
+                            {supervisorStatusSavingId === sup.id
+                              ? 'Saving...'
+                              : sup.active
+                                ? 'Active'
+                                : 'Inactive'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {teamPager.pagedItems.map((sup) => (
+                  <div
+                    key={sup.id}
+                    className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="text-[10px] font-mono-num font-bold text-[var(--primary)]">
+                          {supSerials.get(sup.id) || formatOrgSerial('SUP', 1)}
+                        </div>
+                        <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
+                          {sup.name}
+                        </h4>
+                        <p className="text-xs font-mono-num text-[var(--text-secondary)]">{sup.phone}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={supervisorStatusSavingId === sup.id}
+                        onClick={async () => {
+                          setSupervisorStatusSavingId(sup.id);
+                          setSupervisorStatusError(null);
+                          try {
+                            await updateSupervisor(sup.id, { active: !sup.active });
+                          } catch (error) {
+                            setSupervisorStatusError(
+                              error instanceof Error ? error.message : 'Unable to update supervisor status.'
+                            );
+                          } finally {
+                            setSupervisorStatusSavingId(null);
+                          }
+                        }}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold min-h-[36px] ${
+                          sup.active
+                            ? 'bg-[var(--success)]/12 text-[var(--success)]'
+                            : 'bg-[var(--danger)]/12 text-[var(--danger)]'
+                        } disabled:opacity-50`}
+                      >
+                        {supervisorStatusSavingId === sup.id
+                          ? 'Saving...'
+                          : sup.active
+                            ? 'Active'
+                            : 'Inactive'}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={supervisorStatusSavingId === sup.id}
-                      onClick={async () => {
-                        setSupervisorStatusSavingId(sup.id);
-                        setSupervisorStatusError(null);
-                        try {
-                          await updateSupervisor(sup.id, { active: !sup.active });
-                        } catch (error) {
-                          setSupervisorStatusError(
-                            error instanceof Error ? error.message : 'Unable to update supervisor status.'
-                          );
-                        } finally {
-                          setSupervisorStatusSavingId(null);
-                        }
-                      }}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-bold min-h-[36px] ${
-                        sup.active
-                          ? 'bg-[var(--success)]/12 text-[var(--success)]'
-                          : 'bg-[var(--danger)]/12 text-[var(--danger)]'
-                      } disabled:opacity-50`}
-                    >
-                      {supervisorStatusSavingId === sup.id
-                        ? 'Saving...'
-                        : sup.active
-                          ? 'Active'
-                          : 'Inactive'}
-                    </button>
+                    <div className="grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)] font-mono-num">
+                      <div>
+                        Assigned: <strong className="text-[var(--text-primary)]">{sup.assignedJobsCount}</strong>
+                      </div>
+                      <div>
+                        Completed: <strong className="text-[var(--text-primary)]">{sup.completedJobsCount}</strong>
+                      </div>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)] font-mono-num">
-                    <div>
-                      Assigned: <strong className="text-[var(--text-primary)]">{sup.assignedJobsCount}</strong>
-                    </div>
-                    <div>
-                      Completed: <strong className="text-[var(--text-primary)]">{sup.completedJobsCount}</strong>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
+            <PaginationBar
+              compact
+              page={teamPager.page}
+              pageSize={teamPager.pageSize}
+              totalItems={teamPager.totalItems}
+              onPageChange={teamPager.setPage}
+              onPageSizeChange={teamPager.setPageSize}
+            />
           </div>
         )}
 
@@ -625,87 +919,168 @@ export const ManagerApp: React.FC = () => {
               ))}
             </div>
 
+            <DataCollectionToolbar
+              search={branchTabSearch}
+              onSearchChange={setBranchTabSearch}
+              viewMode={branchLogTab === 'branches' ? viewMode : undefined}
+              onViewModeChange={branchLogTab === 'branches' ? setViewMode : undefined}
+              searchPlaceholder={
+                branchLogTab === 'branches'
+                  ? 'Search branch serial, name, area or brand...'
+                  : 'Search serial no., vehicle, or service...'
+              }
+            />
+
             {branchLogTab === 'branches' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {showrooms.map((b) => (
-                  <div
-                    key={b.id}
-                    className={`rounded-2xl border p-4 shadow-sm space-y-2 bg-[var(--surface)] ${
-                      b.id === branch.id ? 'border-[var(--primary)]' : 'border-[var(--border)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[var(--warning)] font-bold">
-                        {b.brand} · {b.area}
-                      </span>
-                      <span className="font-mono-num font-bold text-[var(--success)]">ACTIVE</span>
-                    </div>
-                    <h3 className="font-display text-base font-bold text-[var(--text-primary)]">{b.name}</h3>
-                    <p className="text-xs text-[var(--text-secondary)]">{b.address}</p>
-                    <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-xs">
-                      <span className="font-mono-num text-[var(--text-primary)]">
-                        {b.capacityPerSlot}/slot · Extra Sups: {b.extraSupervisorsCount}
-                      </span>
-                      {demoMode && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveShowroomId(b.id)}
-                          className="text-[var(--primary)] font-bold"
-                        >
-                          {b.id === branch.id ? 'Active' : 'Switch'}
-                        </button>
-                      )}
-                    </div>
+              <div className="space-y-3">
+                {viewMode === 'table' ? (
+                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Serial No.</th>
+                          <th className="px-4 py-3 font-semibold">Branch</th>
+                          <th className="px-4 py-3 font-semibold">Brand / Area</th>
+                          <th className="px-4 py-3 font-semibold">Capacity</th>
+                          <th className="px-4 py-3 font-semibold text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {branchesPager.pagedItems.map((b) => (
+                          <tr key={b.id} className={b.id === branch.id ? 'bg-[var(--primary)]/5' : ''}>
+                            <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)]">
+                              {showroomSerials.get(b.id) || formatOrgSerial('SHW', 1)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="font-semibold text-[var(--text-primary)]">{b.name}</div>
+                              <div className="text-[var(--text-secondary)]">{b.address}</div>
+                            </td>
+                            <td className="px-4 py-3 text-[var(--text-secondary)]">{b.brand} · {b.area}</td>
+                            <td className="px-4 py-3 font-mono-num">
+                              {b.capacityPerSlot}/slot · Extra Sups: {b.extraSupervisorsCount}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <span className="font-mono-num font-bold text-[var(--success)]">ACTIVE</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                ))}
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {branchesPager.pagedItems.map((b) => (
+                      <div
+                        key={b.id}
+                        className={`rounded-2xl border p-4 shadow-sm space-y-2 bg-[var(--surface)] ${
+                          b.id === branch.id ? 'border-[var(--primary)]' : 'border-[var(--border)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-[var(--warning)] font-bold">
+                            {showroomSerials.get(b.id) || formatOrgSerial('SHW', 1)} · {b.brand} · {b.area}
+                          </span>
+                          <span className="font-mono-num font-bold text-[var(--success)]">ACTIVE</span>
+                        </div>
+                        <h3 className="font-display text-base font-bold text-[var(--text-primary)]">{b.name}</h3>
+                        <p className="text-xs text-[var(--text-secondary)]">{b.address}</p>
+                        <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-xs">
+                          <span className="font-mono-num text-[var(--text-primary)]">
+                            {b.capacityPerSlot}/slot · Extra Sups: {b.extraSupervisorsCount}
+                          </span>
+                          {demoMode && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveShowroomId(b.id)}
+                              className="text-[var(--primary)] font-bold"
+                            >
+                              {b.id === branch.id ? 'Active' : 'Switch'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <PaginationBar
+                  compact
+                  page={branchesPager.page}
+                  pageSize={branchesPager.pageSize}
+                  totalItems={branchesPager.totalItems}
+                  onPageChange={branchesPager.setPage}
+                  onPageSizeChange={branchesPager.setPageSize}
+                />
               </div>
             )}
 
             {(branchLogTab === 'customers' || branchLogTab === 'history') && (
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
-                    <tr>
-                      <th className="px-4 py-3">ID</th>
-                      <th className="px-4 py-3">Vehicle</th>
-                      <th className="px-4 py-3">Service</th>
-                      <th className="px-4 py-3">Status / Date</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {branchLogTab === 'customers'
-                      ? branchBookings.map((b) => (
-                          <tr key={b.id}>
-                            <td className="px-4 py-3 font-mono-num">{b.id}</td>
-                            <td className="px-4 py-3">
-                              <div className="font-semibold text-[var(--text-primary)]">{b.riderName}</div>
-                              <div className="text-[var(--text-secondary)]">{b.vehicleLabel}</div>
-                            </td>
-                            <td className="px-4 py-3 text-[var(--text-secondary)]">{b.serviceType}</td>
-                            <td className="px-4 py-3 font-mono-num text-[var(--success)] uppercase">
-                              {b.status.replace(/_/g, ' ')}
-                            </td>
-                            <td className="px-4 py-3 text-right font-mono-num font-bold">
-                              ₹{b.estimatedCost}
-                            </td>
-                          </tr>
-                        ))
-                      : branchHistory.map((h) => (
-                          <tr key={h.id}>
-                            <td className="px-4 py-3 font-mono-num">{h.invoiceId}</td>
-                            <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
-                              {h.vehicleLabel}
-                            </td>
-                            <td className="px-4 py-3 text-[var(--text-secondary)]">{h.serviceCategory}</td>
-                            <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)]">{h.date}</td>
-                            <td className="px-4 py-3 text-right font-mono-num font-bold text-[var(--success)]">
-                              ₹{h.cost}
-                            </td>
-                          </tr>
-                        ))}
-                  </tbody>
-                </table>
+              <div className="space-y-3">
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                      <tr>
+                        <th className="px-4 py-3">Serial No.</th>
+                        <th className="px-4 py-3">Vehicle</th>
+                        <th className="px-4 py-3">Service</th>
+                        <th className="px-4 py-3">Status / Date</th>
+                        <th className="px-4 py-3 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {branchLogTab === 'customers'
+                        ? branchCustomersPager.pagedItems.map((b) => (
+                            <tr key={b.id}>
+                              <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)]">
+                                {bookingSerials.get(b.id) || formatOrgSerial('BK', 1, b.code)}
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="font-semibold text-[var(--text-primary)]">{b.riderName}</div>
+                                <div className="text-[var(--text-secondary)]">{b.vehicleLabel}</div>
+                              </td>
+                              <td className="px-4 py-3 text-[var(--text-secondary)]">{b.serviceType}</td>
+                              <td className="px-4 py-3 font-mono-num text-[var(--success)] uppercase">
+                                {b.status.replace(/_/g, ' ')}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono-num font-bold">
+                                ₹{b.estimatedCost}
+                              </td>
+                            </tr>
+                          ))
+                        : historyPager.pagedItems.map((h, hIdx) => (
+                            <tr key={h.id}>
+                              <td className="px-4 py-3 font-mono-num font-bold text-[var(--primary)]">
+                                {formatOrgSerial('INV', hIdx + 1, h.invoiceId)}
+                              </td>
+                              <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
+                                {h.vehicleLabel}
+                              </td>
+                              <td className="px-4 py-3 text-[var(--text-secondary)]">{h.serviceCategory}</td>
+                              <td className="px-4 py-3 font-mono-num text-[var(--text-secondary)]">{h.date}</td>
+                              <td className="px-4 py-3 text-right font-mono-num font-bold text-[var(--success)]">
+                                ₹{h.cost}
+                              </td>
+                            </tr>
+                          ))}
+                    </tbody>
+                  </table>
+                </div>
+                {branchLogTab === 'customers' ? (
+                  <PaginationBar
+                    page={branchCustomersPager.page}
+                    pageSize={branchCustomersPager.pageSize}
+                    totalItems={branchCustomersPager.totalItems}
+                    onPageChange={branchCustomersPager.setPage}
+                    onPageSizeChange={branchCustomersPager.setPageSize}
+                  />
+                ) : (
+                  <PaginationBar
+                    page={historyPager.page}
+                    pageSize={historyPager.pageSize}
+                    totalItems={historyPager.totalItems}
+                    onPageChange={historyPager.setPage}
+                    onPageSizeChange={historyPager.setPageSize}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -843,24 +1218,78 @@ export const ManagerApp: React.FC = () => {
                   </div>
                 )}
 
-                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-2 text-xs">
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3 text-xs">
                   <div className="font-bold text-[var(--text-primary)]">Branch Invoices</div>
-                  {branchInvoices.length === 0 && (
-                    <p className="text-[var(--text-secondary)]">No subscription invoices yet.</p>
-                  )}
-                  {branchInvoices.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="flex justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5"
-                    >
-                      <span>
-                        {inv.id} · {inv.planName} · {inv.date}
-                      </span>
-                      <span className="font-mono-num font-bold text-[var(--success)]">
-                        ₹{inv.amount.toLocaleString('en-IN')} · {inv.status} · renews {inv.renewalDate}
-                      </span>
+                  <DataCollectionToolbar
+                    search={invoiceSearch}
+                    onSearchChange={setInvoiceSearch}
+                    searchPlaceholder="Search invoice serial, plan or date..."
+                    totalCount={branchInvoices.length}
+                    filteredCount={filteredBranchInvoices.length}
+                    viewMode={viewMode}
+                    onViewModeChange={setViewMode}
+                  />
+                  {filteredBranchInvoices.length === 0 ? (
+                    <p className="text-[var(--text-secondary)]">
+                      {branchInvoices.length === 0 ? 'No subscription invoices yet.' : 'No invoices match your search.'}
+                    </p>
+                  ) : viewMode === 'table' ? (
+                    <div className="rounded-xl border border-[var(--border)] overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]">
+                          <tr>
+                            <th className="px-4 py-2.5 font-semibold">Invoice Serial</th>
+                            <th className="px-4 py-2.5 font-semibold">Plan</th>
+                            <th className="px-4 py-2.5 font-semibold">Date</th>
+                            <th className="px-4 py-2.5 font-semibold">Renewal</th>
+                            <th className="px-4 py-2.5 font-semibold text-right">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border)]">
+                          {invoicesPager.pagedItems.map((inv) => (
+                            <tr key={inv.id}>
+                              <td className="px-4 py-2.5 font-mono-num font-bold text-[var(--primary)]">
+                                {invoiceSerials.get(inv.id) || formatOrgSerial('INV', 1, inv.id)}
+                              </td>
+                              <td className="px-4 py-2.5 font-semibold text-[var(--text-primary)]">{inv.planName}</td>
+                              <td className="px-4 py-2.5 font-mono-num text-[var(--text-secondary)]">{inv.date}</td>
+                              <td className="px-4 py-2.5 font-mono-num text-[var(--text-secondary)]">{inv.renewalDate}</td>
+                              <td className="px-4 py-2.5 text-right font-mono-num font-bold text-[var(--success)]">
+                                ₹{inv.amount.toLocaleString('en-IN')} · {inv.status}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
-                  ))}
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {invoicesPager.pagedItems.map((inv) => (
+                        <div
+                          key={inv.id}
+                          className="flex justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5"
+                        >
+                          <span>
+                            <strong className="font-mono-num text-[var(--primary)]">
+                              {invoiceSerials.get(inv.id) || formatOrgSerial('INV', 1, inv.id)}
+                            </strong>{' '}
+                            · {inv.planName} · {inv.date}
+                          </span>
+                          <span className="font-mono-num font-bold text-[var(--success)]">
+                            ₹{inv.amount.toLocaleString('en-IN')} · {inv.status} · renews {inv.renewalDate}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <PaginationBar
+                    compact
+                    page={invoicesPager.page}
+                    pageSize={invoicesPager.pageSize}
+                    totalItems={invoicesPager.totalItems}
+                    onPageChange={invoicesPager.setPage}
+                    onPageSizeChange={invoicesPager.setPageSize}
+                  />
                 </div>
               </div>
             )}

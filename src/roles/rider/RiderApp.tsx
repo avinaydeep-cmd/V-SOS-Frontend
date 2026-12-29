@@ -31,6 +31,7 @@ import { RiderServiceModule } from './RiderServiceModule';
 import { RiderMarketplace } from './RiderMarketplace';
 import { RiderVehiclesAndHistory } from './RiderVehiclesAndHistory';
 import { RiderProfile } from './RiderProfile';
+import { formatOrgSerial } from '../../utils/serial';
 
 type RiderTab = 'home' | 'service' | 'history' | 'explore' | 'profile';
 
@@ -161,7 +162,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
           >
             <div className="min-w-0">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">
-                Live SOS Active · {activeRiderSOS.id}
+                Live SOS Active · {formatOrgSerial('SOS', 1, activeRiderSOS.code)}
               </div>
               <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
                 Status: {activeRiderSOS.status.replace(/_/g, ' ')} · Tap to track mechanic

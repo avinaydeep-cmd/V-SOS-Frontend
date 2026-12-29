@@ -35,6 +35,7 @@ import { nativeBridge } from '../services/nativeBridge';
 import { socketClient } from '../services/socketClient';
 import {
   AdminTeamMember,
+  AnnouncementRecord,
   AppNotification,
   AuditLog,
   AuthUser,
@@ -60,6 +61,7 @@ import {
   SubscriptionPlan,
   Supervisor,
   SupportTicket,
+  SystemSettingRecord,
   UserRole,
   Vehicle,
 } from '../types/bikesos';
@@ -141,6 +143,8 @@ interface PersistedState {
   supportTickets: SupportTicket[];
   adminTeam: AdminTeamMember[];
   auditLogs: AuditLog[];
+  systemSettings: SystemSettingRecord[];
+  announcements: AnnouncementRecord[];
   adminKpis: AdminOverviewKpis;
   adminAnalytics: AdminOverviewAnalytics;
 }
@@ -201,6 +205,8 @@ const EMPTY_PRODUCTION_STATE: PersistedState = {
   supportTickets: [],
   adminTeam: [],
   auditLogs: [],
+  systemSettings: [],
+  announcements: [],
   adminKpis: EMPTY_ADMIN_KPIS,
   adminAnalytics: EMPTY_ADMIN_ANALYTICS,
 };
@@ -249,6 +255,12 @@ const SANDBOX_FALLBACK_STATE: PersistedState = {
   supportTickets: INITIAL_SUPPORT_TICKETS,
   adminTeam: INITIAL_ADMIN_TEAM,
   auditLogs: INITIAL_AUDIT_LOGS,
+  systemSettings: [
+    { id: 'set-1', key: 'sos.rider_fee_inr', value: '50', description: 'Refundable BIKE SOS platform fee' },
+    { id: 'set-2', key: 'sos.garage_base_fee_inr', value: '250', description: 'Base garage fee for first 5 km' },
+    { id: 'set-3', key: 'sos.acceptance_window_seconds', value: '30', description: 'Garage acceptance countdown window' },
+  ],
+  announcements: [],
   adminKpis: EMPTY_ADMIN_KPIS,
   adminAnalytics: EMPTY_ADMIN_ANALYTICS,
 };
@@ -294,6 +306,89 @@ interface AppStateContextValue extends PersistedState {
     adminRole?: string;
   }) => Promise<void>;
   createAdminAnnouncement: (body: { title: string; body: string; targetRole: 'RIDER' }) => Promise<number>;
+  adminUpdateAnnouncement: (id: string, body: { title?: string; body?: string; active?: boolean }) => Promise<void>;
+  adminDeleteAnnouncement: (id: string) => Promise<void>;
+  adminUpdateStaff: (userId: string, body: { fullName?: string; email?: string; active?: boolean }) => Promise<void>;
+  adminDeleteStaff: (userId: string) => Promise<void>;
+  adminCreateGarage: (body: {
+    legalName: string;
+    ownerName: string;
+    branchName: string;
+    area: string;
+    address: string;
+    phone: string;
+    sosEnabled?: boolean;
+    isCallOnly?: boolean;
+    verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+  }) => Promise<void>;
+  adminUpdateGarage: (
+    branchId: string,
+    body: {
+      name?: string;
+      ownerName?: string;
+      area?: string;
+      address?: string;
+      phone?: string;
+      sosEnabled?: boolean;
+      isCallOnly?: boolean;
+      temporaryPause?: boolean;
+      verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+    }
+  ) => Promise<void>;
+  adminDeleteGarage: (branchId: string) => Promise<void>;
+  adminCreateShowroom: (body: {
+    brandName: string;
+    showroomName: string;
+    branchName: string;
+    area: string;
+    address: string;
+    phone: string;
+    isCallOnly?: boolean;
+    verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+  }) => Promise<void>;
+  adminUpdateShowroom: (
+    branchId: string,
+    body: {
+      name?: string;
+      area?: string;
+      address?: string;
+      phone?: string;
+      isCallOnly?: boolean;
+      verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+    }
+  ) => Promise<void>;
+  adminDeleteShowroom: (branchId: string) => Promise<void>;
+  adminCreatePlan: (body: {
+    code: string;
+    name: string;
+    ownerType: 'GARAGE_BRANCH' | 'SHOWROOM_BRANCH' | 'EXTRA_SUPERVISOR';
+    cadence: 'MONTHLY' | 'YEARLY';
+    priceInr: number;
+    isLaunch?: boolean;
+    isActive?: boolean;
+    description?: string;
+  }) => Promise<void>;
+  adminUpdatePlan: (
+    planId: string,
+    body: { name?: string; priceInr?: number; isActive?: boolean; description?: string }
+  ) => Promise<void>;
+  adminDeletePlan: (planId: string) => Promise<void>;
+  adminUpsertSetting: (body: { key: string; value: string; description?: string }) => Promise<void>;
+  adminDeleteSetting: (key: string) => Promise<void>;
+  adminDeleteListing: (listingId: string) => Promise<void>;
+  adminUpdateSpare: (
+    spareId: string,
+    body: {
+      name?: string;
+      brand?: string;
+      category?: string;
+      priceInr?: number;
+      stockQuantity?: number;
+      isActive?: boolean;
+      area?: string;
+    }
+  ) => Promise<void>;
+  adminDeleteSpare: (spareId: string) => Promise<void>;
   loginWithDemoAccount: (accountId: string) => Promise<void>;
   logout: () => Promise<void>;
   setActiveRole: (role: UserRole) => void;
@@ -508,6 +603,7 @@ function mapApiComplaint(value: Record<string, unknown>): Complaint {
 
   return {
     id: String(value.id || ''),
+    code: value.code ? String(value.code) : undefined,
     riderId: String(rider.id || value.riderId || ''),
     riderName: String(profile.fullName || ''),
     outletId: String(value.garageBranchId || value.showroomBranchId || ''),
@@ -536,6 +632,7 @@ function mapApiRefund(value: Record<string, unknown>): RefundRecord {
 
   return {
     id: String(value.id || ''),
+    code: value.code ? String(value.code) : undefined,
     sosRequestId: String(sosRefund.sosRequestId || ''),
     riderId: String(value.riderId || ''),
     riderName: String(profile.fullName || ''),
@@ -975,6 +1072,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const sosRefund = recordValue(s.sosRefund);
       return {
       id: String(s.id),
+      code: s.code ? String(s.code) : undefined,
       riderId: String(s.riderId),
       riderName: String(s.riderName || riderProfile.fullName || user.name),
       vehicleId: String(s.vehicleId),
@@ -1039,6 +1137,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       return {
         id: String(b.id),
+        code: b.code ? String(b.code) : undefined,
         riderId: String(b.riderId || ''),
         riderName: String(b.walkInRiderName || user.name),
         riderPhoneMasked: '+91 *****',
@@ -1185,6 +1284,25 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       refunds: adminOverview ? adminOverview.refunds.map(mapApiRefund) : [],
       adminTeam: mappedAdminTeam,
       auditLogs: adminOverview ? adminOverview.auditLogs.map(mapApiAuditLog) : [],
+      systemSettings: adminOverview
+        ? (adminOverview.settings as Array<Record<string, unknown>>).map((s) => ({
+            id: String(s.id || s.key || ''),
+            key: String(s.key || ''),
+            value: String(s.value || ''),
+            description: s.description ? String(s.description) : undefined,
+            updatedAt: s.updatedAt ? String(s.updatedAt) : undefined,
+          }))
+        : [],
+      announcements: adminOverview
+        ? (adminOverview.announcements as Array<Record<string, unknown>>).map((a) => ({
+            id: String(a.id || ''),
+            title: String(a.title || ''),
+            body: String(a.body || ''),
+            targetRole: a.targetRole ? String(a.targetRole) : null,
+            active: Boolean(a.active ?? true),
+            createdAt: a.createdAt ? String(a.createdAt) : undefined,
+          }))
+        : [],
       adminKpis: adminOverview?.kpis || EMPTY_ADMIN_KPIS,
       adminAnalytics: adminOverview?.analytics || EMPTY_ADMIN_ANALYTICS,
       notifications: (notifRes.notifications as Array<Record<string, unknown>>).map((n) => ({
@@ -1522,6 +1640,341 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     await refreshFromServer();
     nativeBridge.triggerHaptic('success');
+  };
+
+  const adminUpdateStaff: AppStateContextValue['adminUpdateStaff'] = async (userId, body) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        adminTeam: p.adminTeam.map((tm) =>
+          tm.id === userId
+            ? {
+                ...tm,
+                name: body.fullName ?? tm.name,
+                email: body.email ?? tm.email,
+                active: body.active ?? tm.active,
+              }
+            : tm
+        ),
+      }));
+      return;
+    }
+    await apiClient.adminUpdateStaffV1(userId, body);
+    await refreshFromServer();
+  };
+
+  const adminDeleteStaff: AppStateContextValue['adminDeleteStaff'] = async (userId) => {
+    if (demoMode) {
+      setState((p) => ({ ...p, adminTeam: p.adminTeam.filter((tm) => tm.id !== userId) }));
+      return;
+    }
+    await apiClient.adminDeleteStaffV1(userId);
+    await refreshFromServer();
+  };
+
+  const adminCreateGarage: AppStateContextValue['adminCreateGarage'] = async (body) => {
+    if (demoMode) {
+      const areaMeta = HYDERABAD_AREAS.find((a) => a.name === body.area) || HYDERABAD_AREAS[0];
+      const newOutlet: ServiceOutlet = {
+        id: `gar-${Date.now()}`,
+        name: body.branchName,
+        type: 'garage',
+        ownerName: body.ownerName,
+        brand: 'Multi-Brand',
+        area: body.area,
+        address: body.address,
+        lat: areaMeta.lat,
+        lng: areaMeta.lng,
+        mapX: areaMeta.mapX,
+        mapY: areaMeta.mapY,
+        phone: body.phone,
+        operatingHours: '09:00 - 21:00',
+        isOpenNow: true,
+        sosEnabled: Boolean(body.sosEnabled && body.verificationStatus === 'APPROVED'),
+        isVerified: body.verificationStatus === 'APPROVED',
+        verificationStatus: (body.verificationStatus || 'APPROVED').toLowerCase() as ServiceOutlet['verificationStatus'],
+        isCallOnly: Boolean(body.isCallOnly),
+        rating: 4.5,
+        reviewCount: 0,
+        complaintsCount: 0,
+        qualityFlagged: false,
+        servicesOffered: ['General Service', 'Puncture & Tyre'],
+        supportedBrands: ['Honda', 'Hero', 'TVS', 'Bajaj'],
+        capacityPerSlot: 2,
+        bookedSlots: {},
+        subscriptionPlan: 'garage_launch_49',
+        extraSupervisorsCount: 0,
+        sparesInventory: [],
+      };
+      setState((p) => ({ ...p, outlets: [newOutlet, ...p.outlets] }));
+      return;
+    }
+    await apiClient.adminCreateGarageV1(body);
+    await refreshFromServer();
+  };
+
+  const adminUpdateGarage: AppStateContextValue['adminUpdateGarage'] = async (branchId, body) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        outlets: p.outlets.map((o) =>
+          o.id === branchId
+            ? {
+                ...o,
+                name: body.name ?? o.name,
+                ownerName: body.ownerName ?? o.ownerName,
+                area: body.area ?? o.area,
+                address: body.address ?? o.address,
+                phone: body.phone ?? o.phone,
+                sosEnabled: body.sosEnabled ?? o.sosEnabled,
+                isCallOnly: body.isCallOnly ?? o.isCallOnly,
+                temporaryPause: body.temporaryPause ?? o.temporaryPause,
+                verificationStatus: body.verificationStatus
+                  ? (body.verificationStatus.toLowerCase() as ServiceOutlet['verificationStatus'])
+                  : o.verificationStatus,
+                isVerified: body.verificationStatus
+                  ? body.verificationStatus === 'APPROVED'
+                  : o.isVerified,
+              }
+            : o
+        ),
+      }));
+      return;
+    }
+    await apiClient.adminUpdateGarageV1(branchId, body);
+    await refreshFromServer();
+  };
+
+  const adminDeleteGarage: AppStateContextValue['adminDeleteGarage'] = async (branchId) => {
+    if (demoMode) {
+      setState((p) => ({ ...p, outlets: p.outlets.filter((o) => o.id !== branchId) }));
+      return;
+    }
+    await apiClient.adminDeleteGarageV1(branchId);
+    await refreshFromServer();
+  };
+
+  const adminCreateShowroom: AppStateContextValue['adminCreateShowroom'] = async (body) => {
+    if (demoMode) {
+      const areaMeta = HYDERABAD_AREAS.find((a) => a.name === body.area) || HYDERABAD_AREAS[0];
+      const newOutlet: ServiceOutlet = {
+        id: `show-${Date.now()}`,
+        name: body.branchName,
+        type: 'showroom',
+        dealerGroup: body.showroomName,
+        brand: body.brandName,
+        area: body.area,
+        address: body.address,
+        lat: areaMeta.lat,
+        lng: areaMeta.lng,
+        mapX: areaMeta.mapX,
+        mapY: areaMeta.mapY,
+        phone: body.phone,
+        operatingHours: '09:00 - 20:00',
+        isOpenNow: true,
+        sosEnabled: false,
+        isVerified: body.verificationStatus === 'APPROVED',
+        verificationStatus: (body.verificationStatus || 'APPROVED').toLowerCase() as ServiceOutlet['verificationStatus'],
+        isCallOnly: Boolean(body.isCallOnly),
+        rating: 4.7,
+        reviewCount: 0,
+        complaintsCount: 0,
+        qualityFlagged: false,
+        servicesOffered: ['Periodic Service'],
+        supportedBrands: [body.brandName],
+        capacityPerSlot: 3,
+        bookedSlots: {},
+        subscriptionPlan: 'showroom_monthly_4999',
+        extraSupervisorsCount: 0,
+        sparesInventory: [],
+      };
+      setState((p) => ({ ...p, outlets: [newOutlet, ...p.outlets] }));
+      return;
+    }
+    await apiClient.adminCreateShowroomV1(body);
+    await refreshFromServer();
+  };
+
+  const adminUpdateShowroom: AppStateContextValue['adminUpdateShowroom'] = async (branchId, body) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        outlets: p.outlets.map((o) =>
+          o.id === branchId
+            ? {
+                ...o,
+                name: body.name ?? o.name,
+                area: body.area ?? o.area,
+                address: body.address ?? o.address,
+                phone: body.phone ?? o.phone,
+                isCallOnly: body.isCallOnly ?? o.isCallOnly,
+                verificationStatus: body.verificationStatus
+                  ? (body.verificationStatus.toLowerCase() as ServiceOutlet['verificationStatus'])
+                  : o.verificationStatus,
+                isVerified: body.verificationStatus
+                  ? body.verificationStatus === 'APPROVED'
+                  : o.isVerified,
+              }
+            : o
+        ),
+      }));
+      return;
+    }
+    await apiClient.adminUpdateShowroomV1(branchId, body);
+    await refreshFromServer();
+  };
+
+  const adminDeleteShowroom: AppStateContextValue['adminDeleteShowroom'] = async (branchId) => {
+    if (demoMode) {
+      setState((p) => ({ ...p, outlets: p.outlets.filter((o) => o.id !== branchId) }));
+      return;
+    }
+    await apiClient.adminDeleteShowroomV1(branchId);
+    await refreshFromServer();
+  };
+
+  const adminCreatePlan: AppStateContextValue['adminCreatePlan'] = async (body) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        subscriptionPlans: [
+          ...p.subscriptionPlans,
+          {
+            id: `plan-${Date.now()}`,
+            code: body.code,
+            name: body.name,
+            ownerType: body.ownerType,
+            cadence: body.cadence,
+            priceInr: body.priceInr,
+            isLaunch: Boolean(body.isLaunch),
+            isActive: body.isActive ?? true,
+            description: body.description,
+          },
+        ],
+      }));
+      return;
+    }
+    await apiClient.adminCreateSubscriptionPlanV1(body);
+    await refreshFromServer();
+  };
+
+  const adminUpdatePlan: AppStateContextValue['adminUpdatePlan'] = async (planId, body) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        subscriptionPlans: p.subscriptionPlans.map((pl) =>
+          pl.id === planId ? { ...pl, ...body } : pl
+        ),
+      }));
+      return;
+    }
+    await apiClient.adminUpdateSubscriptionPlanV1(planId, body);
+    await refreshFromServer();
+  };
+
+  const adminDeletePlan: AppStateContextValue['adminDeletePlan'] = async (planId) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        subscriptionPlans: p.subscriptionPlans.filter((pl) => pl.id !== planId),
+      }));
+      return;
+    }
+    await apiClient.adminDeleteSubscriptionPlanV1(planId);
+    await refreshFromServer();
+  };
+
+  const adminUpsertSetting: AppStateContextValue['adminUpsertSetting'] = async (body) => {
+    if (demoMode) {
+      setState((p) => {
+        const exists = p.systemSettings.some((s) => s.key === body.key);
+        return {
+          ...p,
+          systemSettings: exists
+            ? p.systemSettings.map((s) => (s.key === body.key ? { ...s, ...body } : s))
+            : [...p.systemSettings, { id: `set-${Date.now()}`, ...body }],
+        };
+      });
+      return;
+    }
+    await apiClient.adminUpsertSettingV1(body);
+    await refreshFromServer();
+  };
+
+  const adminDeleteSetting: AppStateContextValue['adminDeleteSetting'] = async (key) => {
+    if (demoMode) {
+      setState((p) => ({ ...p, systemSettings: p.systemSettings.filter((s) => s.key !== key) }));
+      return;
+    }
+    await apiClient.adminDeleteSettingV1(key);
+    await refreshFromServer();
+  };
+
+  const adminUpdateAnnouncement: AppStateContextValue['adminUpdateAnnouncement'] = async (id, body) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        announcements: p.announcements.map((a) => (a.id === id ? { ...a, ...body } : a)),
+      }));
+      return;
+    }
+    await apiClient.adminUpdateAnnouncementV1(id, body);
+    await refreshFromServer();
+  };
+
+  const adminDeleteAnnouncement: AppStateContextValue['adminDeleteAnnouncement'] = async (id) => {
+    if (demoMode) {
+      setState((p) => ({ ...p, announcements: p.announcements.filter((a) => a.id !== id) }));
+      return;
+    }
+    await apiClient.adminDeleteAnnouncementV1(id);
+    await refreshFromServer();
+  };
+
+  const adminDeleteListing: AppStateContextValue['adminDeleteListing'] = async (listingId) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        marketplaceVehicles: p.marketplaceVehicles.filter((m) => m.id !== listingId),
+      }));
+      return;
+    }
+    await apiClient.adminDeleteListingV1(listingId);
+    await refreshFromServer();
+  };
+
+  const adminUpdateSpare: AppStateContextValue['adminUpdateSpare'] = async (spareId, body) => {
+    if (demoMode) {
+      setState((p) => ({
+        ...p,
+        sparesCatalog: p.sparesCatalog.map((sp) =>
+          sp.id === spareId
+            ? {
+                ...sp,
+                name: body.name ?? sp.name,
+                brand: body.brand ?? sp.brand,
+                category: body.category ?? sp.category,
+                price: body.priceInr ?? sp.price,
+                stockQuantity: body.stockQuantity ?? sp.stockQuantity,
+                isActive: body.isActive ?? sp.isActive,
+                area: body.area ?? sp.area,
+              }
+            : sp
+        ),
+      }));
+      return;
+    }
+    await apiClient.adminUpdateSpareV1(spareId, body);
+    await refreshFromServer();
+  };
+
+  const adminDeleteSpare: AppStateContextValue['adminDeleteSpare'] = async (spareId) => {
+    if (demoMode) {
+      setState((p) => ({ ...p, sparesCatalog: p.sparesCatalog.filter((sp) => sp.id !== spareId) }));
+      return;
+    }
+    await apiClient.adminDeleteSpareV1(spareId);
+    await refreshFromServer();
   };
 
   const loginWithDemoAccount = async (accountId: string) => {
@@ -2727,6 +3180,24 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         provisionSupervisorAccount,
         provisionAdminStaff,
         createAdminAnnouncement,
+        adminUpdateAnnouncement,
+        adminDeleteAnnouncement,
+        adminUpdateStaff,
+        adminDeleteStaff,
+        adminCreateGarage,
+        adminUpdateGarage,
+        adminDeleteGarage,
+        adminCreateShowroom,
+        adminUpdateShowroom,
+        adminDeleteShowroom,
+        adminCreatePlan,
+        adminUpdatePlan,
+        adminDeletePlan,
+        adminUpsertSetting,
+        adminDeleteSetting,
+        adminDeleteListing,
+        adminUpdateSpare,
+        adminDeleteSpare,
         loginWithDemoAccount,
         logout,
         activeRiderSOS,
