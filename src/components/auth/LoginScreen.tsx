@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Building2,
@@ -29,6 +29,13 @@ const COUNTRY_CODES = [
   { code: '+1', label: 'US +1' },
 ];
 
+const PHONE_PLACEHOLDERS: Record<string, string> = {
+  '+91': '91210 88220',
+  '+971': '50123 4567',
+  '+44': '7123 456789',
+  '+1': '202 555 0143',
+};
+
 const ROLE_ICON: Record<string, React.FC<{ className?: string }>> = {
   rider: User,
   garage: Wrench,
@@ -36,6 +43,80 @@ const ROLE_ICON: Record<string, React.FC<{ className?: string }>> = {
   supervisor: ClipboardCheck,
   admin: ShieldCheck,
 };
+
+const ONBOARDING_SLIDES = [
+  {
+    image: IMAGES.loginHero,
+    alt: 'Motorcycle ready for a roadside journey',
+    eyebrow: 'ROADSIDE SUPPORT',
+    title: 'Help is one tap away.',
+    description: 'Get connected to nearby help when your two-wheeler breaks down.',
+    icon: ShieldCheck,
+  },
+  {
+    image: IMAGES.workshopHero,
+    alt: 'Mechanic providing motorcycle service',
+    eyebrow: 'TRUSTED SERVICE NETWORK',
+    title: 'Find help close to you.',
+    description: 'Connect with nearby garages and authorised service partners.',
+    icon: Wrench,
+  },
+  {
+    image: IMAGES.scooter,
+    alt: 'Scooter ready for a city ride',
+    eyebrow: 'CLEAR UPDATES',
+    title: 'Stay in control.',
+    description: 'Follow service progress and see the details you need along the way.',
+    icon: CheckCircle2,
+  },
+];
+
+const ONBOARDING_STORAGE_KEY = 'bikesos:onboarding-complete';
+const PHONE_LENGTHS: Record<string, number> = {
+  '+91': 10,
+  '+971': 9,
+  '+44': 10,
+  '+1': 10,
+};
+
+function parsePhoneInput(countryCode: string, value: string): { phone?: string; error?: string } {
+  const expectedLength = PHONE_LENGTHS[countryCode] || 10;
+  const dialCode = countryCode.replace(/\D/g, '');
+  let digits = value.replace(/\D/g, '');
+
+  if (digits.startsWith(dialCode) && digits.length === expectedLength + dialCode.length) {
+    digits = digits.slice(dialCode.length);
+  } else if (countryCode !== '+1' && digits.startsWith('0') && digits.length === expectedLength + 1) {
+    digits = digits.slice(1);
+  }
+
+  if (digits.length !== expectedLength) {
+    return { error: `Enter a valid ${expectedLength}-digit mobile number.` };
+  }
+  if (/^(\d)\1+$/.test(digits) || digits.startsWith('0')) {
+    return { error: 'Enter a valid mobile number.' };
+  }
+  if (countryCode === '+91' && !/^[6-9]/.test(digits)) {
+    return { error: 'Enter a valid Indian mobile number starting with 6, 7, 8, or 9.' };
+  }
+
+  return { phone: digits };
+}
+
+function isValidPersonName(value: string): boolean {
+  const name = value.trim();
+  return name.length >= 2 && name.length <= 80 && /\p{L}/u.test(name);
+}
+
+function isValidBusinessName(value: string): boolean {
+  const name = value.trim();
+  return name.length >= 2 && name.length <= 120 && /[\p{L}\p{N}]/u.test(name);
+}
+
+function isValidAddress(value: string): boolean {
+  const address = value.trim();
+  return address.length >= 4 && address.length <= 240 && /[\p{L}\p{N}]/u.test(address);
+}
 
 export const LoginScreen: React.FC = () => {
   const {
@@ -75,6 +156,10 @@ export const LoginScreen: React.FC = () => {
 
   const [legalSheet, setLegalSheet] = useState<'terms' | 'privacy' | null>(null);
   const [demoSheetOpen, setDemoSheetOpen] = useState(false);
+  const [onboardingComplete, setOnboardingComplete] = useState(
+    () => localStorage.getItem(ONBOARDING_STORAGE_KEY) === 'true'
+  );
+  const [onboardingIndex, setOnboardingIndex] = useState(0);
 
   useEffect(() => {
     if (resendSeconds <= 0) return;
@@ -85,10 +170,15 @@ export const LoginScreen: React.FC = () => {
   const handleRequestOtp = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setErrorMsg(null);
+    const phoneInput = parsePhoneInput(countryCode, phone);
+    if (!phoneInput.phone) {
+      setErrorMsg(phoneInput.error || 'Enter a valid mobile number.');
+      return;
+    }
     setLoading(true);
     try {
       if (demoMode) {
-        const res = await apiClient.requestOtpSandbox(countryCode, phone);
+        const res = await apiClient.requestOtpSandbox(countryCode, phoneInput.phone);
         setDemoOtpHint(res.demoOtpHint);
         setRecognizedLabel(res.recognizedRoleLabel);
         setStep('otp');
@@ -97,7 +187,7 @@ export const LoginScreen: React.FC = () => {
           setOtp(res.demoOtpHint);
         }
       } else {
-        const res = await apiClient.requestOtpV1(countryCode, phone);
+        const res = await apiClient.requestOtpV1(countryCode, phoneInput.phone);
         setDemoOtpHint(res.devOtpHint);
         setRecognizedLabel(res.recognizedRole || 'Registered Account');
         setStep('otp');
@@ -116,9 +206,23 @@ export const LoginScreen: React.FC = () => {
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    const phoneInput = parsePhoneInput(countryCode, phone);
+    if (!phoneInput.phone) {
+      setErrorMsg(phoneInput.error || 'Enter a valid mobile number.');
+      return;
+    }
+    const expectedOtpLength = demoMode ? 4 : 6;
+    if (!new RegExp(`^\\d{${expectedOtpLength}}$`).test(otp)) {
+      setErrorMsg(`Enter the ${expectedOtpLength}-digit code sent to your mobile number.`);
+      return;
+    }
+    if (fullName.trim() && !isValidPersonName(fullName)) {
+      setErrorMsg('Enter a name between 2 and 80 characters.');
+      return;
+    }
     setLoading(true);
     try {
-      await verifyOtpAndLogin(countryCode, phone, otp, fullName);
+      await verifyOtpAndLogin(countryCode, phoneInput.phone, otp, fullName.trim() || undefined);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Invalid OTP');
     } finally {
@@ -130,9 +234,14 @@ export const LoginScreen: React.FC = () => {
     e?.preventDefault();
     setErrorMsg(null);
     setNoticeMsg(null);
+    const phoneInput = parsePhoneInput(countryCode, phone);
+    if (!phoneInput.phone) {
+      setErrorMsg(phoneInput.error || 'Enter a valid mobile number.');
+      return;
+    }
     setLoading(true);
     try {
-      const result = await apiClient.requestPasswordResetOtpV1(countryCode, phone);
+      const result = await apiClient.requestPasswordResetOtpV1(countryCode, phoneInput.phone);
       setResetOtpHint(result.devOtpHint);
       setResetOtp(result.devOtpHint || '');
       setForgotStep('reset');
@@ -149,8 +258,21 @@ export const LoginScreen: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
     setNoticeMsg(null);
+    const phoneInput = parsePhoneInput(countryCode, phone);
+    if (!phoneInput.phone) {
+      setErrorMsg(phoneInput.error || 'Enter a valid mobile number.');
+      return;
+    }
+    if (!/^\d{6}$/.test(resetOtp)) {
+      setErrorMsg('Enter the 6-digit password reset code.');
+      return;
+    }
     if (newPassword.length < 6) {
       setErrorMsg('Password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword.length > 128 || !newPassword.trim()) {
+      setErrorMsg('Choose a password with 6 to 128 characters.');
       return;
     }
 
@@ -158,7 +280,7 @@ export const LoginScreen: React.FC = () => {
     try {
       await apiClient.resetPasswordWithOtpV1({
         countryCode,
-        phone,
+        phone: phoneInput.phone,
         otp: resetOtp,
         newPassword,
       });
@@ -179,34 +301,39 @@ export const LoginScreen: React.FC = () => {
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    const phoneInput = parsePhoneInput(countryCode, phone);
+    if (!phoneInput.phone) {
+      setErrorMsg(phoneInput.error || 'Enter a valid mobile number.');
       return;
+    }
+    if (password.length < 6 || password.length > 128 || !password.trim()) {
+      setErrorMsg('Password must contain 6 to 128 characters.');
+      return;
+    }
+    if (passwordAction === 'register' && !isValidPersonName(fullName)) {
+      setErrorMsg('Enter a name between 2 and 80 characters.');
+      return;
+    }
+    if (passwordAction === 'register' && registerRole !== 'rider') {
+      if (!isValidBusinessName(businessName)) {
+        setErrorMsg('Enter a business name between 2 and 120 characters.');
+        return;
+      }
+      if (!isValidAddress(address)) {
+        setErrorMsg('Enter an address between 4 and 240 characters.');
+        return;
+      }
     }
     setLoading(true);
     try {
       if (passwordAction === 'register') {
-        if (!fullName.trim() || fullName.trim().length < 2) {
-          setErrorMsg('Please enter your full name to create an account.');
-          setLoading(false);
-          return;
-        }
         if (registerRole === 'rider') {
-          await registerWithPassword(countryCode, phone, password, fullName.trim());
+          await registerWithPassword(countryCode, phoneInput.phone, password, fullName.trim());
         } else {
-          if (!businessName.trim() || businessName.trim().length < 2) {
-            setErrorMsg(
-              registerRole === 'garage'
-                ? 'Please enter your garage / workshop name.'
-                : 'Please enter your authorised showroom name.'
-            );
-            setLoading(false);
-            return;
-          }
           await registerPartner({
             accountType: registerRole,
             countryCode,
-            phone,
+            phone: phoneInput.phone,
             password,
             fullName: fullName.trim(),
             businessName: businessName.trim(),
@@ -216,7 +343,7 @@ export const LoginScreen: React.FC = () => {
           });
         }
       } else {
-        await loginWithPassword(countryCode, phone, password);
+        await loginWithPassword(countryCode, phoneInput.phone, password);
       }
     } catch (err) {
       setErrorMsg(
@@ -244,82 +371,143 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
+  const finishOnboarding = () => {
+    localStorage.setItem(ONBOARDING_STORAGE_KEY, 'true');
+    setOnboardingComplete(true);
+  };
+
+  if (!onboardingComplete) {
+    const slide = ONBOARDING_SLIDES[onboardingIndex];
+    const SlideIcon = slide.icon;
+
+    return (
+      <main className="min-h-screen min-h-[100dvh] bg-[#11151B] text-white px-5 pt-safe pb-safe">
+        <div className="mx-auto flex min-h-screen min-h-[100dvh] w-full max-w-md flex-col">
+          <header className="flex items-center justify-between py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#D92732] text-[11px] font-extrabold tracking-wide text-white shadow-lg shadow-black/25">
+                SOS
+              </span>
+              <span className="font-display text-sm font-bold tracking-wide">BIKE SOS</span>
+            </div>
+            <button
+              type="button"
+              onClick={finishOnboarding}
+              className="min-h-11 rounded-xl px-3 text-sm font-medium text-white/70 transition-colors hover:text-white"
+            >
+              Skip
+            </button>
+          </header>
+
+          <section className="flex flex-1 flex-col justify-center gap-4 py-1" aria-live="polite">
+            <div className="relative h-[31svh] min-h-[170px] max-h-[300px] overflow-hidden rounded-[28px] border border-white/10 bg-white/5 shadow-2xl shadow-black/30">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={onboardingIndex}
+                  initial={{ opacity: 0, scale: 1.035, x: 18 }}
+                  animate={{ opacity: 1, scale: 1, x: 0 }}
+                  exit={{ opacity: 0, scale: 0.985, x: -18 }}
+                  transition={{ duration: 0.32, ease: 'easeOut' }}
+                  className="absolute inset-0"
+                >
+                  <SmartImage
+                    src={slide.image}
+                    alt={slide.alt}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#11151B] via-[#11151B]/15 to-black/10" />
+                  <div className="absolute bottom-4 left-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/35 px-3 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-white/90 backdrop-blur-md">
+                    <SlideIcon className="h-3.5 w-3.5 text-[#FF727B]" />
+                    {slide.eyebrow}
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`copy-${onboardingIndex}`}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.24 }}
+                className="min-h-[106px]"
+              >
+                <p className="text-xs font-semibold tracking-[0.16em] text-[#FF727B]">
+                  {slide.eyebrow}
+                </p>
+                <h1 className="mt-2 font-display text-[30px] font-bold leading-tight tracking-tight text-balance sm:text-4xl">
+                  {slide.title}
+                </h1>
+                <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/70 sm:text-base">
+                  {slide.description}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+          </section>
+
+          <footer className="space-y-3 pb-3">
+            <div className="flex items-center justify-center gap-2" aria-label="Onboarding pages">
+              {ONBOARDING_SLIDES.map((item, index) => (
+                <button
+                  key={item.eyebrow}
+                  type="button"
+                  aria-label={`Show introduction ${index + 1}`}
+                  aria-current={index === onboardingIndex ? 'step' : undefined}
+                  onClick={() => setOnboardingIndex(index)}
+                  className={`h-2.5 rounded-full transition-all ${
+                    index === onboardingIndex ? 'w-7 bg-[#E33B46]' : 'w-2.5 bg-white/25'
+                  }`}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onboardingIndex === ONBOARDING_SLIDES.length - 1
+                  ? finishOnboarding()
+                  : setOnboardingIndex((index) => index + 1)
+              }
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#D92732] px-5 text-sm font-bold text-white shadow-lg shadow-[#D92732]/20 transition hover:bg-[#BF202A] active:scale-[0.99]"
+            >
+              {onboardingIndex === ONBOARDING_SLIDES.length - 1 ? 'Get started' : 'Next'}
+              <ArrowLeft className="h-4 w-4 rotate-180" />
+            </button>
+            <p className="text-center text-[11px] text-white/45">Roadside help and service, all in one place.</p>
+          </footer>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)] flex flex-col justify-center pt-safe pb-safe px-4 py-6 sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-md lg:max-w-5xl">
+    <div className="min-h-screen min-h-[100dvh] bg-[var(--background)] text-[var(--text-primary)] flex flex-col justify-center pt-safe pb-safe px-0 py-0 sm:px-6 sm:py-6">
+      <div className="mx-auto w-full max-w-md">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35 }}
-          className="grid grid-cols-1 lg:grid-cols-12 rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-[0_20px_50px_rgba(17,21,27,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)] overflow-hidden"
+          className="overflow-hidden rounded-none border-y border-x-0 border-[var(--border)] bg-[var(--surface)] shadow-none sm:rounded-3xl sm:border sm:shadow-[0_20px_50px_rgba(17,21,27,0.08)] dark:sm:shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
         >
-          {/* Left / Top: Full-Bleed Motorcycle Showcase Panel */}
-          <div className="lg:col-span-6 relative min-h-[220px] sm:min-h-[260px] lg:min-h-[620px] bg-[#14181F] flex flex-col justify-between overflow-hidden">
-            <SmartImage
-              src={IMAGES.loginHero}
-              alt="BIKE SOS studio motorcycle"
-              className="absolute inset-0 w-full h-full object-cover object-center"
-            />
-            <div className="absolute inset-0 bg-gradient-to-b from-[#11151B]/85 via-[#11151B]/25 to-[#11151B]/95" />
-
-            {/* Top Brand Overlay */}
-            <div className="relative z-10 p-5 sm:p-7 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#D92732] to-[#A91F29] text-xs font-bold text-white shadow-lg shadow-black/30">
-                  SOS
-                </span>
-                <div>
-                  <div className="font-display text-lg font-bold tracking-tight text-white">
-                    BIKE SOS
-                  </div>
-                  <div className="text-[11px] font-medium text-white/75">
-                    Hyderabad Roadside &amp; Service Network
-                  </div>
-                </div>
-              </div>
-              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 backdrop-blur-md px-3 py-1 text-[11px] font-semibold text-white/90">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#35B982]" />
-                24/7 Live Network
-              </span>
-            </div>
-
-            {/* Bottom Value Proposition Overlay */}
-            <div className="relative z-10 p-5 sm:p-7 space-y-3">
-              <div>
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-snug">
-                  One Tap. Help Is On The Way.
-                </h2>
-                <p className="text-xs sm:text-sm text-white/80 mt-1 max-w-md">
-                  Instant roadside rescue, scheduled servicing, and branch operations across Hyderabad.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {[
-                  '30s SOS Dispatch',
-                  'Authorised Showrooms & Garages',
-                  '₹50 Refundable Fee',
-                ].map((pill) => (
-                  <span
-                    key={pill}
-                    className="rounded-lg border border-white/15 bg-white/10 backdrop-blur-md px-2.5 py-1 text-[11px] font-medium text-white/95"
-                  >
-                    {pill}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Right / Bottom: Clean Authentication Panel */}
-          <div className="lg:col-span-6 p-6 sm:p-8 lg:p-10 flex flex-col justify-between bg-[var(--surface)]">
+          <div className="flex flex-col justify-between p-3 sm:p-7">
             <div>
-              {/* Top Utility Row: Portal Label + Theme Switcher */}
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--primary)]" />
-                  <span>Secure Sign In</span>
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#D92732] to-[#A91F29] text-[11px] font-extrabold text-white shadow-md shadow-[#D92732]/20">
+                    SOS
+                  </span>
+                  <div>
+                    <div className="font-display text-base font-bold tracking-tight text-[var(--text-primary)]">
+                      BIKE SOS
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      Roadside help &amp; service
+                    </div>
+                  </div>
                 </div>
-                <ThemeSwitcherControl compact />
+                <div className="hidden min-[420px]:block">
+                  <ThemeSwitcherControl compact />
+                </div>
               </div>
 
               {authMethod === 'otp' && step === 'otp' && (
@@ -365,7 +553,7 @@ export const LoginScreen: React.FC = () => {
 
               {/* Auth Method Segmented Control */}
               {passwordAction !== 'forgot' && (authMethod === 'password' || step === 'phone') && (
-                <div className="mt-5 grid grid-cols-2 rounded-2xl bg-[var(--surface-secondary)] p-1 border border-[var(--border)]">
+                <div className="mt-4 grid grid-cols-2 rounded-2xl bg-[var(--surface-secondary)] p-1 border border-[var(--border)]">
                   <button
                     type="button"
                     onClick={() => {
@@ -445,10 +633,12 @@ export const LoginScreen: React.FC = () => {
                           <input
                             type="tel"
                             inputMode="numeric"
+                            autoComplete="tel-national"
+                            maxLength={20}
                             required
                             value={phone}
                             onChange={(e) => setPhone(e.target.value)}
-                            placeholder="91210 88220"
+                            placeholder={PHONE_PLACEHOLDERS[countryCode] || 'Mobile number'}
                             className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] pl-10 pr-3.5 text-sm font-mono-num text-[var(--text-primary)] focus:border-[var(--primary)] focus:bg-[var(--surface)] focus:outline-none"
                           />
                         </div>
@@ -472,10 +662,11 @@ export const LoginScreen: React.FC = () => {
                           type="text"
                           inputMode="numeric"
                           autoComplete="one-time-code"
+                          pattern="[0-9]{6}"
                           maxLength={6}
                           required
                           value={resetOtp}
-                          onChange={(e) => setResetOtp(e.target.value)}
+                          onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                           placeholder="6-digit OTP"
                           className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-4 text-center text-xl font-mono-num tracking-[0.4em] text-[var(--text-primary)] focus:border-[var(--primary)] focus:outline-none"
                         />
@@ -552,7 +743,7 @@ export const LoginScreen: React.FC = () => {
                   </div>
                 </form>
               ) : authMethod === 'password' ? (
-                <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-4">
+                <form onSubmit={handlePasswordSubmit} className="mt-4 space-y-3">
                   {passwordAction === 'register' && (
                     <div className="space-y-2">
                       <label className="block text-xs font-medium text-[var(--text-secondary)]">
@@ -657,10 +848,12 @@ export const LoginScreen: React.FC = () => {
                         <input
                           type="tel"
                           inputMode="numeric"
+                          autoComplete="tel-national"
+                          maxLength={20}
                           required
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
-                          placeholder="91210 88220"
+                          placeholder={PHONE_PLACEHOLDERS[countryCode] || 'Mobile number'}
                           className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] pl-10 pr-3.5 text-sm font-mono-num text-[var(--text-primary)] focus:border-[var(--primary)] focus:bg-[var(--surface)] focus:outline-none"
                         />
                       </div>
@@ -676,6 +869,9 @@ export const LoginScreen: React.FC = () => {
                         <input
                           type="text"
                           required
+                          autoComplete="name"
+                          minLength={2}
+                          maxLength={80}
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
                           placeholder={registerRole === 'rider' ? 'e.g. Ananya Reddy' : 'e.g. Srinivas Rao'}
@@ -692,6 +888,8 @@ export const LoginScreen: React.FC = () => {
                             <input
                               type="text"
                               required
+                              minLength={2}
+                              maxLength={120}
                               value={businessName}
                               onChange={(e) => setBusinessName(e.target.value)}
                               placeholder={
@@ -747,6 +945,8 @@ export const LoginScreen: React.FC = () => {
                             <input
                               type="text"
                               required
+                              minLength={4}
+                              maxLength={240}
                               value={address}
                               onChange={(e) => setAddress(e.target.value)}
                               placeholder={`e.g. Plot 42, Main Road, ${area}, Hyderabad`}
@@ -784,8 +984,10 @@ export const LoginScreen: React.FC = () => {
                       <Lock className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type={showPassword ? 'text' : 'password'}
+                        autoComplete={passwordAction === 'register' ? 'new-password' : 'current-password'}
                         required
                         minLength={6}
+                        maxLength={128}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder={passwordAction === 'register' ? 'Create password (min 6 chars)' : 'Enter your password'}
@@ -871,10 +1073,12 @@ export const LoginScreen: React.FC = () => {
                         <input
                           type="tel"
                           inputMode="numeric"
+                          autoComplete="tel-national"
+                          maxLength={20}
                           required
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
-                          placeholder="91210 88220"
+                          placeholder={PHONE_PLACEHOLDERS[countryCode] || 'Mobile number'}
                           className="h-12 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] pl-10 pr-3.5 text-sm font-mono-num text-[var(--text-primary)] focus:border-[var(--primary)] focus:bg-[var(--surface)] focus:outline-none"
                         />
                       </div>
@@ -887,6 +1091,8 @@ export const LoginScreen: React.FC = () => {
                     </label>
                     <input
                       type="text"
+                      autoComplete="name"
+                      maxLength={80}
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Optional for existing accounts"
@@ -925,10 +1131,11 @@ export const LoginScreen: React.FC = () => {
                       <input
                         type="text"
                         inputMode="numeric"
-                        maxLength={6}
+                        pattern={demoMode ? '[0-9]{4}' : '[0-9]{6}'}
+                        maxLength={demoMode ? 4 : 6}
                         required
                         value={otp}
-                        onChange={(e) => setOtp(e.target.value)}
+                        onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder={demoMode ? '4821' : '6-digit OTP'}
                         className="h-13 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] pl-10 pr-4 text-center text-xl font-mono-num tracking-[0.4em] text-[var(--text-primary)] focus:border-[var(--primary)] focus:bg-[var(--surface)] focus:outline-none"
                       />
@@ -957,7 +1164,7 @@ export const LoginScreen: React.FC = () => {
               )}
             </div>
 
-            <div className="mt-6 pt-4 border-t border-[var(--border)] space-y-3">
+            <div className="mt-2 pt-1 border-t border-[var(--border)] space-y-3">
               {demoMode && demoAccounts.length > 0 && (
                 <button
                   type="button"
@@ -969,24 +1176,22 @@ export const LoginScreen: React.FC = () => {
                 </button>
               )}
 
-              <p className="text-[11px] text-center text-[var(--text-secondary)]">
-                By continuing, you agree to BIKE SOS{' '}
+              <p className="text-[10px] text-center text-[var(--text-secondary)]">
+                By continuing, you agree to our{' '}
                 <button
                   type="button"
                   onClick={() => setLegalSheet('terms')}
                   className="underline text-[var(--text-primary)]"
                 >
                   Terms of Service
-                </button>{' '}
-                and{' '}
+                </button>{' and '}
                 <button
                   type="button"
                   onClick={() => setLegalSheet('privacy')}
                   className="underline text-[var(--text-primary)]"
                 >
                   Privacy Policy
-                </button>
-                .
+                </button>.
               </p>
             </div>
           </div>
