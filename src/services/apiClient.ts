@@ -616,6 +616,17 @@ export const apiClient = {
     return v1<{ profile?: Record<string, unknown>; rider?: Record<string, unknown> }>('/riders/me');
   },
 
+  getMyRefundHistoryV1() {
+    return v1<{ refunds: Array<Record<string, unknown>> }>('/riders/me/refunds');
+  },
+
+  requestRefundV1(sosRequestId: string, requestNote?: string) {
+    return v1<{ refund: Record<string, unknown>; alreadyRequested: boolean }>(
+      `/riders/me/refunds/${encodeURIComponent(sosRequestId)}/request`,
+      { method: 'POST', body: JSON.stringify({ requestNote }) }
+    );
+  },
+
   getVehicleServiceHistoryV1(vehicleId: string) {
     return v1<{ history: VehicleServiceHistoryApiDto[] }>(
       `/riders/vehicles/${encodeURIComponent(vehicleId)}/history`
@@ -1318,7 +1329,7 @@ export const apiClient = {
     });
   },
 
-  adminUpdateRefundV1(refundId: string, status: string, note?: string) {
+  adminReviewRefundV1(refundId: string, status: 'APPROVED' | 'REJECTED', note?: string) {
     return v1(`/admin/refunds/${encodeURIComponent(refundId)}`, {
       method: 'PATCH',
       body: JSON.stringify({ status, note }),
@@ -1636,6 +1647,20 @@ export const apiClient = {
     return rawRequest(`/api/ecosystem/sos/${encodeURIComponent(sosId)}/status`, {
       method: 'PATCH',
       body: JSON.stringify(body),
+    });
+  },
+
+  requestRefundSandbox(sosRequestId: string, requestNote?: string) {
+    return rawRequest(`/api/ecosystem/refunds/${encodeURIComponent(sosRequestId)}/request`, {
+      method: 'POST',
+      body: JSON.stringify({ requestNote }),
+    });
+  },
+
+  reviewRefundSandbox(refundId: string, status: 'APPROVED' | 'REJECTED', note?: string) {
+    return rawRequest(`/api/ecosystem/refunds/${encodeURIComponent(refundId)}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, note }),
     });
   },
 

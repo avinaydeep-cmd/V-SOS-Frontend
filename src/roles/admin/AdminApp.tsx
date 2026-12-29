@@ -28,7 +28,6 @@ import { HYDERABAD_AREAS } from '../../data/seedData';
 import {
   AdminTeamMember,
   MarketplaceVehicle,
-  RefundStatus,
   ServiceOutlet,
   SparePartListing,
   SubscriptionPlan,
@@ -72,7 +71,7 @@ export const AdminApp: React.FC = () => {
     toggleCallOnlyOutlet,
     sosRequests,
     refunds,
-    updateRefundStatus,
+    reviewRefundRequest,
     complaints,
     updateComplaintStatus,
     marketplaceVehicles,
@@ -129,6 +128,8 @@ export const AdminApp: React.FC = () => {
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [refundSearch, setRefundSearch] = useState('');
   const [refundStatusFilter, setRefundStatusFilter] = useState('all');
+  const [refundReviewNotes, setRefundReviewNotes] = useState<Record<string, string>>({});
+  const [refundActionId, setRefundActionId] = useState<string | null>(null);
   const [complaintSearch, setComplaintSearch] = useState('');
   const [complaintStatusFilter, setComplaintStatusFilter] = useState('all');
   const [mktSearch, setMktSearch] = useState('');
@@ -332,7 +333,12 @@ export const AdminApp: React.FC = () => {
     ? sosRequests.filter((request) => activeSOSStatuses.has(request.status)).length
     : adminKpis.activeSosCount;
   const failedSOSCount = demoMode ? failedSOS.length : adminKpis.failedSosCount;
-  const pendingRefundsCount = refunds.filter((r) => r.status !== 'refunded').length;
+  const pendingRefundsCount = refunds.filter((r) => r.status === 'initiated').length;
+  const requestedRefundsCount = refunds.filter((r) => Boolean(r.requestedAt)).length;
+  const processingRefundsCount = refunds.filter((r) => r.status === 'processing').length;
+  const resolvedRefundsCount = refunds.filter(
+    (r) => r.requestedAt && (r.status === 'refunded' || r.status === 'rejected')
+  ).length;
   const openComplaintsCount = complaints.filter((c) => c.status !== 'resolved').length;
 
   const monthlyEquivalent = (planCode?: string) => {
@@ -430,6 +436,30 @@ export const AdminApp: React.FC = () => {
   }, [invoices, invoiceSearch, invoiceSerialMap]);
   const invoicePager = usePagination(filteredInvoices, 10, [invoiceSearch]);
 
+  const handleRefundReview = async (refundId: string, status: 'APPROVED' | 'REJECTED') => {
+    const note = (refundReviewNotes[refundId] || '').trim();
+    if (status === 'REJECTED' && note.length < 3) {
+      setActionBanner({ type: 'err', text: 'Add a short reason before rejecting this request.' });
+      return;
+    }
+
+    setRefundActionId(refundId);
+    try {
+      await reviewRefundRequest(refundId, status, note || undefined);
+      setActionBanner({
+        type: 'ok',
+        text: status === 'APPROVED' ? 'Refund approved and sent to the payment provider.' : 'Refund request rejected.',
+      });
+    } catch (error) {
+      setActionBanner({
+        type: 'err',
+        text: error instanceof Error ? error.message : 'Unable to review this refund request.',
+      });
+    } finally {
+      setRefundActionId(null);
+    }
+  };
+
   const filteredRefunds = useMemo(() => {
     const q = refundSearch.trim().toLowerCase();
     return refunds.filter((r) => {
@@ -437,7 +467,9 @@ export const AdminApp: React.FC = () => {
       if (!q) return true;
       const serial = refundSerialMap.get(r.id) || '';
       const sosSerial = sosSerialMap.get(r.sosRequestId) || '';
-      return `${serial} ${sosSerial} ${r.riderName} ${r.reason} ${r.eligibility}`.toLowerCase().includes(q);
+      return `${serial} ${sosSerial} ${r.riderName} ${r.reason} ${r.eligibility} ${r.requestNote || ''} ${r.reviewNote || ''}`
+        .toLowerCase()
+        .includes(q);
     });
   }, [refunds, refundSearch, refundStatusFilter, refundSerialMap, sosSerialMap]);
   const refundPager = usePagination(filteredRefunds, 10, [refundSearch, refundStatusFilter]);
@@ -1548,10 +1580,25 @@ export const AdminApp: React.FC = () => {
     if (section === 'refunds') {
       return (
         <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              { label: 'Requested', value: requestedRefundsCount },
+              { label: 'Awaiting Review', value: pendingRefundsCount },
+              { label: 'Processing', value: processingRefundsCount },
+              { label: 'Resolved', value: resolvedRefundsCount },
+            ].map((metric) => (
+              <div key={metric.label} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                  {metric.label}
+                </div>
+                <div className="mt-1 font-mono-num text-xl font-bold text-[var(--text-primary)]">{metric.value}</div>
+              </div>
+            ))}
+          </div>
           <DataCollectionToolbar
             search={refundSearch}
             onSearchChange={setRefundSearch}
-            searchPlaceholder="Search by BKS-REF serial, SOS serial, rider, or reason..."
+            searchPlaceholder="Search refund/SOS serial, rider, reason, or review note..."
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             totalCount={refunds.length}
@@ -1564,10 +1611,12 @@ export const AdminApp: React.FC = () => {
                 onChange: setRefundStatusFilter,
                 options: [
                   { value: 'all', label: 'All Statuses' },
+                  { value: 'none', label: 'Eligible / Not Requested (Legacy)' },
                   { value: 'initiated', label: 'Initiated' },
                   { value: 'processing', label: 'Processing' },
                   { value: 'refunded', label: 'Refunded' },
-                  { value: 'failed_support', label: 'Failed Support' },
+                  { value: 'rejected', label: 'Rejected' },
+                  { value: 'failed', label: 'Provider Failed' },
                 ],
               },
             ]}
@@ -1583,13 +1632,14 @@ export const AdminApp: React.FC = () => {
                     <th className="px-4 py-3">Rider &amp; Eligibility</th>
                     <th className="px-4 py-3">Amount</th>
                     <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Update Status</th>
+                    <th className="px-4 py-3">Request / Review</th>
+                    <th className="px-4 py-3 text-right">Decision</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
                   {refundPager.pagedItems.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-[var(--text-secondary)]">
+                      <td colSpan={7} className="px-4 py-8 text-center text-[var(--text-secondary)]">
                         No refund records found.
                       </td>
                     </tr>
@@ -1609,26 +1659,64 @@ export const AdminApp: React.FC = () => {
                           </div>
                         </td>
                         <td className="px-4 py-3 font-mono-num font-bold">₹{ref.amount}</td>
-                        <td className="px-4 py-3 font-mono-num uppercase font-bold text-[var(--warning)]">
-                          {ref.status.replace('_', ' ')}
+                        <td className="px-4 py-3 font-mono-num font-bold uppercase">
+                          <span className={
+                            ref.status === 'refunded' ? 'text-[var(--success)]' :
+                              ref.status === 'rejected' || ref.status === 'failed' ? 'text-[var(--danger)]' :
+                                ref.status === 'none' ? 'text-[var(--text-secondary)]' : 'text-[var(--warning)]'
+                          }>
+                            {ref.status === 'none' ? 'not requested' : ref.status}
+                          </span>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1 flex-wrap">
-                            {(['initiated', 'processing', 'refunded', 'failed_support'] as RefundStatus[]).map((st) => (
-                              <button
-                                key={st}
-                                type="button"
-                                onClick={() => updateRefundStatus(ref.id, st)}
-                                className={`rounded-lg px-2 py-1 text-[10px] font-semibold capitalize ${
-                                  ref.status === st
-                                    ? 'bg-[var(--success)] text-white'
-                                    : 'border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
-                                }`}
-                              >
-                                {st.replace('_', ' ')}
-                              </button>
-                            ))}
+                          <div className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+                            <div>
+                              Requested: {ref.requestedAt ? new Date(ref.requestedAt).toLocaleString() : 'Legacy automatic record'}
+                            </div>
+                            {ref.requestNote && <div>Rider note: {ref.requestNote}</div>}
+                            {ref.reviewedAt && (
+                              <div>
+                                Reviewed {new Date(ref.reviewedAt).toLocaleString()}
+                                {ref.reviewerName ? ` by ${ref.reviewerName}` : ''}
+                              </div>
+                            )}
+                            {ref.reviewNote && <div>Decision note: {ref.reviewNote}</div>}
+                            {ref.failureReason && <div className="text-[var(--danger)]">Provider: {ref.failureReason}</div>}
                           </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          {ref.status === 'initiated' && (
+                            <div className="ml-auto flex min-w-[190px] flex-col gap-1.5">
+                              <textarea
+                                aria-label={`Decision note for ${ref.code || ref.id}`}
+                                value={refundReviewNotes[ref.id] || ''}
+                                onChange={(event) =>
+                                  setRefundReviewNotes((current) => ({ ...current, [ref.id]: event.target.value }))
+                                }
+                                placeholder="Required when rejecting"
+                                rows={2}
+                                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] p-2 text-[11px] text-[var(--text-primary)]"
+                              />
+                              <div className="flex justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={refundActionId === ref.id}
+                                  onClick={() => void handleRefundReview(ref.id, 'APPROVED')}
+                                  className="rounded-lg bg-[var(--success)] px-2.5 py-1.5 text-[10px] font-bold text-white disabled:opacity-50"
+                                >
+                                  Approve &amp; Refund
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={refundActionId === ref.id}
+                                  onClick={() => void handleRefundReview(ref.id, 'REJECTED')}
+                                  className="rounded-lg border border-[var(--danger)]/50 px-2.5 py-1.5 text-[10px] font-bold text-[var(--danger)] disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -1654,22 +1742,54 @@ export const AdminApp: React.FC = () => {
                     {ref.riderName} — {ref.eligibility}
                   </div>
                   <div className="text-[var(--text-secondary)]">{ref.reason}</div>
-                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border)]">
-                    {(['initiated', 'processing', 'refunded', 'failed_support'] as RefundStatus[]).map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => updateRefundStatus(ref.id, st)}
-                        className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold capitalize ${
-                          ref.status === st
-                            ? 'bg-[var(--success)] text-white'
-                            : 'border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {st.replace('_', ' ')}
-                      </button>
-                    ))}
+                  <div className="border-t border-[var(--border)] pt-2 text-[11px] text-[var(--text-secondary)]">
+                    <div>
+                      {ref.requestedAt
+                        ? `Requested ${new Date(ref.requestedAt).toLocaleString()}`
+                        : 'Legacy automatic record; no rider request was recorded'}
+                    </div>
+                    {ref.requestNote && <div>Rider note: {ref.requestNote}</div>}
+                    {ref.reviewedAt && (
+                      <div>
+                        Reviewed {new Date(ref.reviewedAt).toLocaleString()}
+                        {ref.reviewerName ? ` by ${ref.reviewerName}` : ''}
+                      </div>
+                    )}
+                    {ref.reviewNote && <div>Decision note: {ref.reviewNote}</div>}
+                    {ref.failureReason && <div className="text-[var(--danger)]">Provider: {ref.failureReason}</div>}
                   </div>
+                  {ref.status === 'initiated' && (
+                    <div className="space-y-1.5">
+                      <textarea
+                        aria-label={`Decision note for ${ref.code || ref.id}`}
+                        value={refundReviewNotes[ref.id] || ''}
+                        onChange={(event) =>
+                          setRefundReviewNotes((current) => ({ ...current, [ref.id]: event.target.value }))
+                        }
+                        placeholder="Required when rejecting"
+                        rows={2}
+                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-2 text-[11px] text-[var(--text-primary)]"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={refundActionId === ref.id}
+                          onClick={() => void handleRefundReview(ref.id, 'APPROVED')}
+                          className="rounded-xl bg-[var(--success)] px-3 py-2 text-[11px] font-bold text-white disabled:opacity-50"
+                        >
+                          Approve &amp; Refund
+                        </button>
+                        <button
+                          type="button"
+                          disabled={refundActionId === ref.id}
+                          onClick={() => void handleRefundReview(ref.id, 'REJECTED')}
+                          className="rounded-xl border border-[var(--danger)]/50 px-3 py-2 text-[11px] font-bold text-[var(--danger)] disabled:opacity-50"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

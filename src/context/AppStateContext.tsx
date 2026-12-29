@@ -490,7 +490,12 @@ interface AppStateContextValue extends PersistedState {
   removeFromSparesCart: (partId: string) => void;
   clearSparesCart: () => void;
   submitSparesCart: () => Promise<string[]>;
-  updateRefundStatus: (refundId: string, status: RefundStatus) => void;
+  requestRefund: (sosRequestId: string, requestNote?: string) => Promise<void>;
+  reviewRefundRequest: (
+    refundId: string,
+    status: 'APPROVED' | 'REJECTED',
+    note?: string
+  ) => Promise<void>;
   createComplaint: (c: Omit<Complaint, 'id' | 'status' | 'createdAt'>) => void;
   updateComplaintStatus: (id: string, status: Complaint['status'], resolutionNote?: string) => void;
   purchaseOutletSubscription: (
@@ -572,7 +577,8 @@ function mapApiRefundStatus(status: unknown): RefundStatus {
     INITIATED: 'initiated',
     APPROVED: 'processing',
     PROCESSED: 'refunded',
-    REJECTED: 'failed_support',
+    REJECTED: 'rejected',
+    FAILED: 'failed',
   };
   const mapped = statuses[String(status || '').toUpperCase()];
   if (!mapped) throw new Error(`Unsupported refund status returned by API: ${String(status)}`);
@@ -623,25 +629,44 @@ function mapApiRefund(value: Record<string, unknown>): RefundRecord {
   const user = recordValue(rider.user);
   const profile = recordValue(user.profile);
   const payment = recordValue(value.payment);
+  const requestedBy = recordValue(value.requestedBy);
+  const requestedByProfile = recordValue(requestedBy.profile);
+  const reviewedBy = recordValue(value.reviewedBy);
+  const reviewedByProfile = recordValue(reviewedBy.profile);
   const eligibilityLabels: Record<string, string> = {
     ELIGIBLE_NO_GARAGE_ACCEPTED: 'Eligible - No Garage Accepted',
     ELIGIBLE_UNABLE_TO_SERVICE_ONSITE: 'Eligible - Unable to Service On-Site',
     INELIGIBLE: 'Ineligible',
   };
-  const eligibility = String(sosRefund.eligibility || '');
+  const eligibility = String(sosRefund.eligibility || value.eligibility || '');
 
   return {
     id: String(value.id || ''),
+    refundId:
+      value.refundId !== undefined
+        ? value.refundId
+          ? String(value.refundId)
+          : null
+        : value.id
+          ? String(value.id)
+          : null,
     code: value.code ? String(value.code) : undefined,
-    sosRequestId: String(sosRefund.sosRequestId || ''),
-    riderId: String(value.riderId || ''),
-    riderName: String(profile.fullName || ''),
-    amount: Number(value.amountInr || 0),
+    sosRequestId: String(sosRefund.sosRequestId || value.sosRequestId || sosRequest.id || ''),
+    sosCode: String(value.sosCode || sosRequest.code || ''),
+    riderId: String(value.riderId || rider.id || ''),
+    riderName: String(value.riderName || profile.fullName || ''),
+    amount: Number(value.amountInr ?? value.amount ?? 0),
     reason: String(value.reason || ''),
-    eligibility: eligibilityLabels[eligibility] || eligibility || 'Not specified',
+    eligibility: eligibilityLabels[eligibility] || eligibility || String(value.eligibility || 'Not specified'),
     status: mapApiRefundStatus(value.status),
-    paymentRef: String(payment.razorpayPaymentId || value.code || ''),
+    paymentRef: String(payment.razorpayPaymentId || value.paymentRef || value.code || ''),
     createdAt: String(value.createdAt || ''),
+    requestedAt: value.requestedAt ? String(value.requestedAt) : undefined,
+    requestNote: value.requestNote ? String(value.requestNote) : undefined,
+    reviewedAt: value.reviewedAt ? String(value.reviewedAt) : undefined,
+    reviewerName: String(value.reviewerName || reviewedByProfile.fullName || ''),
+    reviewNote: value.reviewNote ? String(value.reviewNote) : undefined,
+    failureReason: value.failureReason ? String(value.failureReason) : undefined,
   };
 }
 
@@ -955,7 +980,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         apiClient.getSubscriptionPlans(),
       ]);
 
-    const spareOrdersRes = user.role === 'rider' ? await apiClient.getMySpareHoldRequests() : undefined;
+    const [spareOrdersRes, myRefundsRes] =
+      user.role === 'rider'
+        ? await Promise.all([apiClient.getMySpareHoldRequests(), apiClient.getMyRefundHistoryV1()])
+        : [undefined, undefined];
     const [myMarketplaceListingsRes, marketplaceEnquiriesRes] =
       user.role === 'rider'
         ? await Promise.all([
@@ -1281,7 +1309,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       marketplaceEnquiries: marketplaceEnquiriesRes?.enquiries || [],
       sparesCatalog: sparesRes.spares,
       spareHoldOrders: spareOrdersRes?.checkouts.flatMap((checkout) => checkout.orders) || [],
-      refunds: adminOverview ? adminOverview.refunds.map(mapApiRefund) : [],
+      refunds: adminOverview
+        ? adminOverview.refunds.map(mapApiRefund)
+        : myRefundsRes
+          ? myRefundsRes.refunds.map(mapApiRefund)
+          : [],
       adminTeam: mappedAdminTeam,
       auditLogs: adminOverview ? adminOverview.auditLogs.map(mapApiAuditLog) : [],
       systemSettings: adminOverview
@@ -2937,13 +2969,53 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const updateRefundStatus = (refundId: string, status: RefundStatus) => {
-    nativeBridge.triggerHaptic('success');
-    if (!demoMode) {
-      apiClient
-        .adminUpdateRefundV1(refundId, status.toUpperCase())
-        .then(() => refreshFromServer())
-        .catch((err) => reportError(err, 'Failed to update refund status'));
+  const requestRefund = async (sosRequestId: string, requestNote?: string): Promise<void> => {
+    if (demoMode) {
+      try {
+        await apiClient.requestRefundSandbox(sosRequestId, requestNote);
+        await refreshFromServer();
+      } catch (err) {
+        reportError(err, 'Failed to submit refund request');
+        throw err;
+      }
+      return;
+    }
+
+    try {
+      nativeBridge.triggerHaptic('success');
+      await apiClient.requestRefundV1(sosRequestId, requestNote);
+      await refreshFromServer();
+    } catch (err) {
+      reportError(err, 'Failed to submit refund request');
+      throw err;
+    }
+  };
+
+  const reviewRefundRequest = async (
+    refundId: string,
+    status: 'APPROVED' | 'REJECTED',
+    note?: string
+  ): Promise<void> => {
+    if (demoMode) {
+      try {
+        await apiClient.reviewRefundSandbox(refundId, status, note);
+        await refreshFromServer();
+      } catch (err) {
+        reportError(err, 'Failed to review refund request');
+        await refreshFromServer();
+        throw err;
+      }
+      return;
+    }
+
+    try {
+      nativeBridge.triggerHaptic('success');
+      await apiClient.adminReviewRefundV1(refundId, status, note);
+      await refreshFromServer();
+    } catch (err) {
+      reportError(err, 'Failed to review refund request');
+      await refreshFromServer();
+      throw err;
     }
   };
 
@@ -3252,7 +3324,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         removeFromSparesCart,
         clearSparesCart,
         submitSparesCart,
-        updateRefundStatus,
+        requestRefund,
+        reviewRefundRequest,
         createComplaint,
         updateComplaintStatus,
         purchaseOutletSubscription,

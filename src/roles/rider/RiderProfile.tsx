@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bell,
   Download,
@@ -17,6 +17,7 @@ import { LanguageCode } from '../../types/bikesos';
 import { nativeBridge } from '../../services/nativeBridge';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { formatOrgSerial } from '../../utils/serial';
+import { PaginationBar, usePagination } from '../../components/common/DataTableControls';
 
 export const RiderProfile: React.FC = () => {
   const {
@@ -27,6 +28,7 @@ export const RiderProfile: React.FC = () => {
     setLanguage,
     sosRequests,
     refunds,
+    requestRefund,
     supportTickets,
     addSupportMessage,
     createSupportTicket,
@@ -43,10 +45,62 @@ export const RiderProfile: React.FC = () => {
   const [ticketCreating, setTicketCreating] = useState(false);
   const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
+  const [refundSearch, setRefundSearch] = useState('');
+  const [refundStatusFilter, setRefundStatusFilter] = useState('all');
+  const [requestingRefundId, setRequestingRefundId] = useState<string | null>(null);
+  const [refundRequestError, setRefundRequestError] = useState<string | null>(null);
 
-  const mySOS = sosRequests.filter((s) => s.riderId === riderProfile.id);
   const myRefunds = refunds.filter((r) => r.riderId === riderProfile.id);
+  const mySOS = sosRequests.filter((s) => s.riderId === riderProfile.id);
+  const filteredMyRefunds = useMemo(() => {
+    const query = refundSearch.trim().toLowerCase();
+    return myRefunds.filter((refund) => {
+      if (refundStatusFilter === 'eligible' && refund.status !== 'none') return false;
+      if (refundStatusFilter === 'requested' && !refund.requestedAt) return false;
+      if (
+        refundStatusFilter === 'resolved' &&
+        (!refund.requestedAt || (refund.status !== 'refunded' && refund.status !== 'rejected'))
+      ) return false;
+      if (
+        refundStatusFilter !== 'all' &&
+        !['eligible', 'requested', 'resolved'].includes(refundStatusFilter) &&
+        refund.status !== refundStatusFilter
+      ) {
+        return false;
+      }
+      if (!query) return true;
+      return [
+        refund.code,
+        refund.sosCode,
+        refund.reason,
+        refund.eligibility,
+        refund.status,
+        refund.reviewNote,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [myRefunds, refundSearch, refundStatusFilter]);
+  const refundPager = usePagination(filteredMyRefunds, 5, [refundSearch, refundStatusFilter]);
+  const requestedRefundsCount = myRefunds.filter((refund) => Boolean(refund.requestedAt)).length;
+  const pendingRefundsCount = myRefunds.filter((refund) => refund.status === 'initiated').length;
+  const resolvedRefundsCount = myRefunds.filter(
+    (refund) => refund.requestedAt && (refund.status === 'refunded' || refund.status === 'rejected')
+  ).length;
   const activeTicket = supportTickets[0];
+
+  const handleRefundRequest = async (sosRequestId: string) => {
+    setRequestingRefundId(sosRequestId);
+    setRefundRequestError(null);
+    try {
+      await requestRefund(sosRequestId);
+    } catch (error) {
+      setRefundRequestError(error instanceof Error ? error.message : 'Unable to submit the refund request.');
+    } finally {
+      setRequestingRefundId(null);
+    }
+  };
 
   const handleSendSupportReply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,53 +272,126 @@ export const RiderProfile: React.FC = () => {
           )}
         </div>
 
-        {/* SOS & Refund History */}
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-3">
-          <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
-            SOS Incidents &amp; ₹50 Refund History ({mySOS.length})
-          </h4>
-          {mySOS.length === 0 ? (
-            <p className="text-xs text-[var(--text-secondary)]">No SOS incidents logged yet.</p>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                SOS Refund Requests
+              </h4>
+              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                Refund requests are available only for eligible SOS failures.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { label: 'Eligible', value: myRefunds.filter((refund) => refund.status === 'none').length },
+              { label: 'Requested', value: requestedRefundsCount },
+              { label: 'Awaiting Review', value: pendingRefundsCount },
+              { label: 'Resolved', value: resolvedRefundsCount },
+            ].map((metric) => (
+              <div key={metric.label} className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                  {metric.label}
+                </div>
+                <div className="mt-1 font-mono-num text-lg font-bold text-[var(--text-primary)]">{metric.value}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="search"
+              value={refundSearch}
+              onChange={(event) => setRefundSearch(event.target.value)}
+              placeholder="Search refund, SOS, reason, or note"
+              aria-label="Search refund history"
+              className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs text-[var(--text-primary)]"
+            />
+            <select
+              aria-label="Filter refund history"
+              value={refundStatusFilter}
+              onChange={(event) => setRefundStatusFilter(event.target.value)}
+              className="h-10 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs text-[var(--text-primary)]"
+            >
+              <option value="all">All refunds</option>
+              <option value="eligible">Eligible / not requested</option>
+              <option value="requested">Requested by me</option>
+              <option value="initiated">Awaiting review</option>
+              <option value="processing">Processing</option>
+              <option value="resolved">Resolved</option>
+              <option value="failed">Provider failed</option>
+            </select>
+          </div>
+
+          {refundRequestError && (
+            <div role="alert" className="rounded-xl border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-3 text-xs text-[var(--danger)]">
+              {refundRequestError}
+            </div>
+          )}
+
+          {refundPager.pagedItems.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--text-secondary)]">
+              No refund eligibility or request records match this filter.
+            </p>
           ) : (
             <div className="space-y-2">
-              {mySOS.map((s, idx) => (
-                <div
-                  key={s.id}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-xs space-y-2"
-                >
-                  <div className="flex justify-between gap-2">
+              {refundPager.pagedItems.map((refund) => (
+                <div key={refund.id} className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <div className="font-bold text-[var(--text-primary)] font-mono-num">
-                        {formatOrgSerial('SOS', idx + 1, s.code)} · {s.area}
+                      <div className="font-mono-num font-bold text-[var(--primary)]">
+                        {refund.code || 'Eligible SOS'} · {refund.sosCode || formatOrgSerial('SOS', 1, refund.sosRequestId)}
                       </div>
-                      <div className="text-[var(--text-secondary)]">{s.issueSummary}</div>
+                      <div className="mt-1 font-semibold text-[var(--text-primary)]">{refund.reason}</div>
+                      <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{refund.eligibility}</div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-semibold text-[var(--text-primary)] uppercase">
-                        {s.status.replace(/_/g, ' ')}
+                    <div className="text-right">
+                      <div className="font-mono-num font-bold text-[var(--text-primary)]">₹{refund.amount}</div>
+                      <div className="mt-1 font-semibold uppercase text-[var(--text-secondary)]">
+                        {refund.status === 'none' ? 'eligible · not requested' : refund.status}
                       </div>
-                      {s.refundStatus !== 'none' && (
-                        <div className="font-semibold text-[var(--success)]">
-                          ₹50 Refund: {s.refundStatus}
-                        </div>
-                      )}
                     </div>
                   </div>
-                  {s.timeline.length > 0 && (
-                    <div className="border-t border-[var(--border)] pt-2 space-y-1">
-                      {s.timeline.map((event, index) => (
-                        <div key={`${s.id}-${index}`} className="flex gap-2 text-[11px]">
-                          <span className="shrink-0 font-mono-num text-[var(--text-secondary)]">{event.time}</span>
-                          <span className="font-medium text-[var(--text-primary)]">{event.label}</span>
-                          {event.detail && <span className="text-[var(--text-secondary)]">· {event.detail}</span>}
-                        </div>
-                      ))}
-                    </div>
+                  <div className="mt-2 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--text-secondary)]">
+                    {refund.requestedAt ? (
+                      <div>Requested {new Date(refund.requestedAt).toLocaleString()}</div>
+                    ) : (
+                      <div>No refund request submitted yet.</div>
+                    )}
+                    {refund.requestNote && <div>Your note: {refund.requestNote}</div>}
+                    {refund.reviewedAt && (
+                      <div>
+                        Reviewed {new Date(refund.reviewedAt).toLocaleString()}
+                        {refund.reviewerName ? ` by ${refund.reviewerName}` : ''}
+                      </div>
+                    )}
+                    {refund.reviewNote && <div>Superadmin note: {refund.reviewNote}</div>}
+                    {refund.failureReason && <div className="text-[var(--danger)]">Payment provider: {refund.failureReason}</div>}
+                  </div>
+                  {refund.status === 'none' && (
+                    <button
+                      type="button"
+                      disabled={requestingRefundId === refund.sosRequestId}
+                      onClick={() => void handleRefundRequest(refund.sosRequestId)}
+                      className="mt-2 min-h-[40px] rounded-xl bg-[var(--primary)] px-4 py-2 font-semibold text-white disabled:opacity-50"
+                    >
+                      {requestingRefundId === refund.sosRequestId ? 'Submitting…' : 'Request SOS fee refund'}
+                    </button>
                   )}
                 </div>
               ))}
             </div>
           )}
+
+          <PaginationBar
+            page={refundPager.page}
+            pageSize={refundPager.pageSize}
+            totalItems={refundPager.totalItems}
+            onPageChange={refundPager.setPage}
+            onPageSizeChange={refundPager.setPageSize}
+          />
         </div>
 
         {/* Privacy & Data Controls */}

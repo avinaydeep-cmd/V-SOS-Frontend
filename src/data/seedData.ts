@@ -814,7 +814,7 @@ export const INITIAL_SOS_REQUESTS: SOSRequest[] = [
       { time: '17:45:02', label: 'SOS Activated', detail: 'GPS locked at Kondapur (±11m)' },
       { time: '17:45:04', label: 'Offered to Deccan Two-Wheeler Works', detail: 'Timed out after 30s' },
       { time: '17:45:35', label: 'Offered to Sri Sai Bike Care', detail: 'Declined — mechanics occupied' },
-      { time: '17:45:51', label: 'Refund Eligible', detail: '₹50 BIKE SOS fee refund initiated automatically' },
+      { time: '17:46:00', label: 'Refund Requested', detail: 'Rider submitted a ₹50 SOS fee refund request for superadmin review.' },
     ],
   },
   {
@@ -1062,6 +1062,8 @@ export const INITIAL_REFUNDS: RefundRecord[] = [
     status: 'initiated',
     paymentRef: 'UPI-HYD-992014',
     createdAt: '2026-11-21 17:46',
+    requestedAt: '2026-11-21T17:46:00.000Z',
+    requestNote: 'No eligible garage accepted my SOS request.',
   },
   {
     id: 'REF-298',
@@ -1074,6 +1076,10 @@ export const INITIAL_REFUNDS: RefundRecord[] = [
     status: 'refunded',
     paymentRef: 'UPI-HYD-981102',
     createdAt: '2026-11-20 11:22',
+    requestedAt: '2026-11-20T11:24:00.000Z',
+    reviewedAt: '2026-11-20T11:25:00.000Z',
+    reviewerName: 'Super Admin',
+    reviewNote: 'Approved after confirming the mechanic could not service the bike.',
   },
 ];
 
