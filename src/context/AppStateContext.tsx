@@ -502,7 +502,7 @@ interface AppStateContextValue extends PersistedState {
     outletId: string,
     plan: SubscriptionPlan,
     referenceId?: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   addNotification: (n: Omit<AppNotification, 'id' | 'read' | 'timestamp'>) => void;
@@ -3116,7 +3116,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ],
         };
       });
-      return;
+      return true;
     }
 
     try {
@@ -3148,8 +3148,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         });
       }
       await refreshFromServer();
+      return true;
     } catch (err) {
       reportError(err, 'Subscription payment could not be completed');
+      return false;
     }
   };
 

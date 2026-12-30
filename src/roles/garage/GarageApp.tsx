@@ -87,6 +87,8 @@ export const GarageApp: React.FC = () => {
   const [mechanicSaving, setMechanicSaving] = useState(false);
   const [mechanicError, setMechanicError] = useState<string | null>(null);
   const [subscriptionSavingCode, setSubscriptionSavingCode] = useState<string | null>(null);
+  const [subscriptionNotice, setSubscriptionNotice] = useState<string | null>(null);
+  const [subscriptionError, setSubscriptionError] = useState<string | null>(null);
   const [pauseSaving, setPauseSaving] = useState(false);
   const [pauseError, setPauseError] = useState<string | null>(null);
   const [spareEtaDrafts, setSpareEtaDrafts] = useState<Record<string, string>>({});
@@ -1242,6 +1244,16 @@ export const GarageApp: React.FC = () => {
 
             {section === 'subscription' && (
               <div className="space-y-4">
+                {subscriptionNotice && (
+                  <p role="status" className="rounded-xl bg-[var(--success)]/10 px-4 py-3 text-sm text-[var(--success)]">
+                    {subscriptionNotice}
+                  </p>
+                )}
+                {subscriptionError && (
+                  <p role="alert" className="rounded-xl bg-[var(--danger)]/10 px-4 py-3 text-sm text-[var(--danger)]">
+                    {subscriptionError}
+                  </p>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {subscriptionPlans
                     .filter((plan) => plan.ownerType === 'GARAGE_BRANCH')
@@ -1275,9 +1287,17 @@ export const GarageApp: React.FC = () => {
                           disabled={subscriptionSavingCode !== null}
                           onClick={() => {
                             setSubscriptionSavingCode(plan.code);
-                            void purchaseOutletSubscription(garage.id, plan).finally(() =>
-                              setSubscriptionSavingCode(null)
-                            );
+                            setSubscriptionNotice(null);
+                            setSubscriptionError(null);
+                            void purchaseOutletSubscription(garage.id, plan)
+                              .then((enabled) => {
+                                if (enabled) {
+                                  setSubscriptionNotice(`${plan.name} subscription enabled successfully.`);
+                                } else {
+                                  setSubscriptionError('Unable to enable the subscription. Please try again.');
+                                }
+                              })
+                              .finally(() => setSubscriptionSavingCode(null));
                           }}
                           className={`w-full h-11 rounded-xl text-xs font-bold ${
                             isCurrent
@@ -1286,7 +1306,7 @@ export const GarageApp: React.FC = () => {
                           }`}
                         >
                           {subscriptionSavingCode === plan.code
-                            ? 'Opening secure checkout…'
+                            ? 'Processing subscription…'
                             : isCurrent
                               ? `Renew Current Plan · ${garage.renewalDate || ''}`
                               : 'Purchase / Switch Plan'}
