@@ -531,6 +531,13 @@ function mapUiSosStatusToApi(status: SOSStatus): string {
   return String(status).toUpperCase();
 }
 
+function getHyderabadMapPoint(lat: number, lng: number) {
+  return {
+    mapX: Math.min(95, Math.max(5, ((lng - 78.25) / 0.35) * 100)),
+    mapY: Math.min(95, Math.max(5, ((17.55 - lat) / 0.25) * 100)),
+  };
+}
+
 function mapApiBookingStatusToUi(status: string): BookingStatus {
   return String(status || 'PENDING').toLowerCase() as BookingStatus;
 }
@@ -806,8 +813,7 @@ function mapPartnerBranch(
       address: branch.address,
       lat,
       lng,
-      mapX: Math.min(95, Math.max(5, ((lng - 78.25) / 0.35) * 100)),
-      mapY: Math.min(95, Math.max(5, ((17.55 - lat) / 0.25) * 100)),
+      ...getHyderabadMapPoint(lat, lng),
       phone: branch.phone,
       operatingHours: hours.label,
       isOpenNow: hours.isOpenNow,
@@ -960,6 +966,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const [
       discoveryRes,
       activeSosRes,
+      riderSosHistoryRes,
       bookingsRes,
       mktRes,
       sparesRes,
@@ -970,7 +977,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ] =
       await Promise.all([
         apiClient.discoverOutlets({ lat: 17.4486, lng: 78.3908, radiusKm: 50, type: 'ALL' }),
-        apiClient.getActiveSosV1(),
+        user.role === 'rider' ? Promise.resolve(undefined) : apiClient.getActiveSosV1(),
+        user.role === 'rider' ? apiClient.getSosHistoryV1() : Promise.resolve(undefined),
         apiClient.getBookingsV1(),
         apiClient.getMarketplaceListings(),
         apiClient.getSpareParts(),
@@ -1056,10 +1064,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         brand: String(o.brand || (isShowroom ? 'Multi-Brand' : 'All Brands')),
         area: String(o.area || 'Hyderabad'),
         address: String(o.address || ''),
-        lat: Number(o.lat || 17.44),
-        lng: Number(o.lng || 78.39),
-        mapX: isShowroom ? 55 : 40,
-        mapY: isShowroom ? 50 : 45,
+        lat: Number(o.lat),
+        lng: Number(o.lng),
+        ...getHyderabadMapPoint(Number(o.lat), Number(o.lng)),
         phone: String(o.phone || ''),
         operatingHours: String(o.operatingHours || 'Hours not configured'),
         isOpenNow: Boolean(o.isOpenNow),
@@ -1092,43 +1099,54 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const sosRecords = adminOverview
       ? adminOverview.sosRequests
-      : (activeSosRes.sosRequests as Array<Record<string, unknown>>);
+      : riderSosHistoryRes
+        ? (riderSosHistoryRes.sosRequests as Array<Record<string, unknown>>)
+        : (activeSosRes?.sosRequests as Array<Record<string, unknown>> | undefined) || [];
     const mappedSos: SOSRequest[] = sosRecords.map((s) => {
       const rider = recordValue(s.rider);
       const riderUser = recordValue(rider.user);
       const riderProfile = recordValue(riderUser.profile);
       const sosRefund = recordValue(s.sosRefund);
+      const vehicle = recordValue(s.vehicle);
+      const vehicleBrand = recordValue(vehicle.brand);
+      const assignment = recordValue(s.assignment);
+      const mechanic = recordValue(assignment.garageMechanic);
+      const currentGarage = recordValue(s.currentGarage);
+      const lat = Number(s.lat);
+      const lng = Number(s.lng);
       return {
       id: String(s.id),
       code: s.code ? String(s.code) : undefined,
       riderId: String(s.riderId),
       riderName: String(s.riderName || riderProfile.fullName || user.name),
       vehicleId: String(s.vehicleId),
-      vehicleLabel: String(s.code || 'Vehicle'),
-      vehicleBrand: 'Bike',
+      vehicleLabel: [vehicleBrand.name, vehicle.modelName, vehicle.regNumber].filter(Boolean).join(' '),
+      vehicleBrand: String(vehicleBrand.name || ''),
       area: String(s.area || ''),
       address: String(s.address || ''),
-      lat: Number(s.lat || 17.44),
-      lng: Number(s.lng || 78.39),
-      mapX: 40,
-      mapY: 45,
-      gpsAccuracyMeters: Number(s.gpsAccuracyMeters || 15),
+      lat,
+      lng,
+      ...getHyderabadMapPoint(lat, lng),
+      gpsAccuracyMeters: Number(s.gpsAccuracyMeters ?? 0),
       issueSummary: String(s.issueSummary || ''),
       status: mapApiSosStatusToUi(String(s.status)),
       eligibleGarageIds: [],
-      currentGarageId: s.currentGarageId ? String(s.currentGarageId) : null,
+      currentGarageId: String(s.currentGarageId || assignment.garageBranchId || '') || null,
+      currentGarageName: currentGarage.name ? String(currentGarage.name) : undefined,
       rejectedGarageIds: [],
-      attemptNumber: Number(s.attemptNumber || 1),
+      attemptNumber: Number(s.attemptNumber ?? 0),
       countdownSeconds: s.offerExpiresAt
         ? Math.max(0, Math.ceil((new Date(String(s.offerExpiresAt)).getTime() - Date.now()) / 1000))
         : 0,
+      assignedMechanicId: assignment.garageMechanicId ? String(assignment.garageMechanicId) : undefined,
+      assignedMechanicName: mechanic.name ? String(mechanic.name) : undefined,
       garageDistanceKm: Number(s.garageDistanceKm || 0),
       etaMinutes: Number(s.etaMinutes || 0),
       bikeSosFee: Number(s.bikeSosFeeInr ?? 0),
       garageBaseFee: Number(s.garageBaseFeeInr ?? 0),
       extraKmFee: Number(s.extraKmFeeInr ?? 0),
       totalGarageFee: Number(s.totalGarageFeeInr ?? 0),
-      paymentMethod: 'UPI',
+      paymentMethod: undefined,
       bikeSosFeePaid: Boolean(s.bikeSosFeePaid),
       refundStatus: sosRefund.status ? mapApiRefundStatus(sosRefund.status) : 'none',
       createdAt: String(s.createdAt || ''),

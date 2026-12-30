@@ -717,6 +717,10 @@ export const apiClient = {
     return v1<{ sosRequests: unknown[] }>('/sos/active');
   },
 
+  getSosHistoryV1() {
+    return v1<{ sosRequests: unknown[] }>('/sos/history');
+  },
+
   cancelSosV1(sosId: string, reason: string) {
     return v1(`/sos/${encodeURIComponent(sosId)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) });
   },

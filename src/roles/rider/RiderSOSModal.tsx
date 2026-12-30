@@ -88,12 +88,27 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [startingNewSos, setStartingNewSos] = useState(false);
   const paymentAttemptKey = useRef<string | null>(null);
   const paymentSuccess = useRef<RazorpayPaymentResponse | null>(null);
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
+  const latestRiderRequest = sosRequests.find((s) => s.riderId === riderProfile.id);
   const latestRiderSOS =
-    activeRiderSOS || sosRequests.find((s) => s.riderId === riderProfile.id && s.status !== 'cancelled');
+    activeRiderSOS ||
+    (!startingNewSos && latestRiderRequest?.status !== 'cancelled' ? latestRiderRequest : undefined);
+
+  useEffect(() => {
+    if (activeRiderSOS) setStartingNewSos(false);
+  }, [activeRiderSOS?.id]);
+
+  const handleStartAnotherSOS = () => {
+    setStartingNewSos(true);
+    setIssue(initialIssue);
+    setPaymentError(null);
+    paymentAttemptKey.current = null;
+    paymentSuccess.current = null;
+  };
 
   const assignedGarage = latestRiderSOS?.currentGarageId
     ? outlets.find((o) => o.id === latestRiderSOS.currentGarageId)
@@ -154,6 +169,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
       const issueSummary = issue.trim() || 'Roadside mechanical breakdown';
       if (demoMode) {
         await createSOSRequest(issueSummary, paymentMethod);
+        setStartingNewSos(false);
         return;
       }
 
@@ -218,6 +234,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
         paymentId: payment.id,
         idempotencyKey,
       });
+      setStartingNewSos(false);
       paymentAttemptKey.current = null;
       paymentSuccess.current = null;
     } catch (error) {
@@ -680,7 +697,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                   Roadside Assistance Completed
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Vehicle history updated · Assisted by {assignedGarage?.name}
+                  SOS request saved in your history · Assisted by {assignedGarage?.name}
                 </p>
               </div>
             </div>
@@ -691,7 +708,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
               </div>
               <div className="flex justify-between">
                 <span className="text-[var(--text-secondary)]">
-                  BIKE SOS Platform Fee ({latestRiderSOS.paymentMethod || 'UPI'})
+                  BIKE SOS Platform Fee{latestRiderSOS.paymentMethod ? ` (${latestRiderSOS.paymentMethod})` : ''}
                 </span>
                 <span className="font-mono-num font-bold text-[var(--success)]">₹50 · Settled</span>
               </div>
@@ -751,6 +768,13 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                 Thank you! Rated {latestRiderSOS.rating}/5 stars. Saved in Vehicle Service History.
               </div>
             )}
+            <button
+              type="button"
+              onClick={handleStartAnotherSOS}
+              className="w-full h-11 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
+            >
+              Start Another SOS
+            </button>
           </div>
         )}
 
@@ -832,6 +856,13 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                     <span>View Refund in Admin Queue</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={handleStartAnotherSOS}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-xs font-semibold text-white min-h-[44px]"
+                >
+                  Start Another SOS
+                </button>
               </div>
             </div>
           )}

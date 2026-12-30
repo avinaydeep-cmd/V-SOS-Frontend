@@ -183,6 +183,7 @@ export interface SOSRequest {
   status: SOSStatus;
   eligibleGarageIds: string[];
   currentGarageId: string | null;
+  currentGarageName?: string;
   rejectedGarageIds: string[];
   attemptNumber: number;
   countdownSeconds: number;

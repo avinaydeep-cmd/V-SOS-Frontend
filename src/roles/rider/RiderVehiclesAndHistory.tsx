@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext';
 import { BRAND_MODELS, IMAGES } from '../../data/seedData';
-import { Vehicle } from '../../types/bikesos';
+import { SOSRequest, Vehicle } from '../../types/bikesos';
 import { DataCollectionToolbar, PaginationBar, usePagination } from '../../components/common/DataTableControls';
 import { formatOrgSerial } from '../../utils/serial';
 
@@ -27,10 +27,13 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
     deleteVehicle,
     setPrimaryVehicle,
     history,
+    sosRequests,
+    riderProfile,
   } = useAppState();
 
-  const [tab, setTab] = useState<'history' | 'vehicles' | 'reminders'>('history');
+  const [tab, setTab] = useState<'history' | 'sos' | 'vehicles' | 'reminders'>('history');
   const [historySearch, setHistorySearch] = useState('');
+  const [sosSearch, setSosSearch] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [brand, setBrand] = useState('Honda');
   const [model, setModel] = useState('Shine 125');
@@ -51,6 +54,22 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
     return `${rec.serviceCategory} ${rec.outletName} ${rec.invoiceId} ${rec.date}`.toLowerCase().includes(q);
   });
   const historyPager = usePagination(filteredHistory, 5, [historySearch, selectedVehicle?.id]);
+  const riderSosRequests = sosRequests
+    .filter((request) => request.riderId === riderProfile.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const filteredSosRequests = riderSosRequests.filter((request) => {
+    const query = sosSearch.trim().toLowerCase();
+    return !query || [
+      request.code,
+      request.issueSummary,
+      request.area,
+      request.address,
+      request.status,
+      request.vehicleLabel,
+      request.currentGarageName,
+    ].join(' ').toLowerCase().includes(query);
+  });
+  const sosPager = usePagination(filteredSosRequests, 5, [sosSearch]);
 
   const saveReminderIntervals = (vehicle: Vehicle) => {
     const draft = reminderDrafts[vehicle.id];
@@ -147,6 +166,7 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
       <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
         {[
           { id: 'history', label: 'History' },
+          { id: 'sos', label: `SOS (${riderSosRequests.length})` },
           { id: 'reminders', label: 'Reminders' },
           { id: 'vehicles', label: `Vehicles (${vehicles.length})` },
         ].map((t) => (
@@ -267,6 +287,101 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                 pageSize={historyPager.pageSize}
                 totalItems={historyPager.totalItems}
                 onPageChange={historyPager.setPage}
+              />
+            </>
+          )}
+        </div>
+      )}
+
+      {/* SOS REQUEST HISTORY TAB */}
+      {tab === 'sos' && (
+        <div className="space-y-3">
+          {riderSosRequests.length === 0 ? (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-10 text-center space-y-2 shadow-sm">
+              <Wrench className="w-8 h-8 text-[var(--text-secondary)] mx-auto" />
+              <div className="font-display text-base font-bold text-[var(--text-primary)]">
+                No SOS requests yet
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Requests you create will appear here with their live status and timeline.
+              </p>
+            </div>
+          ) : (
+            <>
+              <DataCollectionToolbar
+                search={sosSearch}
+                onSearchChange={setSosSearch}
+                searchPlaceholder="Search SOS by code, issue, area, or status..."
+                totalCount={riderSosRequests.length}
+                filteredCount={filteredSosRequests.length}
+              />
+              {sosPager.pagedItems.map((request: SOSRequest) => (
+                <article
+                  key={request.id}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono-num text-xs font-bold text-[var(--primary)]">
+                        {request.code || request.id}
+                      </div>
+                      <h4 className="mt-1 font-display text-base font-bold text-[var(--text-primary)]">
+                        {request.issueSummary || 'Roadside assistance'}
+                      </h4>
+                    </div>
+                    <span className="rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[11px] font-semibold capitalize text-[var(--text-primary)]">
+                      {request.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 text-xs text-[var(--text-secondary)] sm:grid-cols-2">
+                    <div>{request.vehicleLabel || 'Vehicle details unavailable'}</div>
+                    <div>{request.createdAt ? new Date(request.createdAt).toLocaleString('en-IN') : 'Date unavailable'}</div>
+                    <div>{[request.area, request.address].filter(Boolean).join(' · ') || 'Location unavailable'}</div>
+                    <div>
+                      {request.currentGarageName
+                        ? `Assigned garage: ${request.currentGarageName}`
+                        : request.assignedMechanicName
+                          ? `Mechanic: ${request.assignedMechanicName}`
+                          : 'No garage assigned'}
+                    </div>
+                    <div>BIKE SOS fee: ₹{request.bikeSosFee.toLocaleString('en-IN')}</div>
+                    {request.totalGarageFee > 0 && (
+                      <div>Garage fee: ₹{request.totalGarageFee.toLocaleString('en-IN')}</div>
+                    )}
+                    {request.refundStatus !== 'none' && (
+                      <div className="capitalize">SOS fee refund: {request.refundStatus.replace(/_/g, ' ')}</div>
+                    )}
+                  </div>
+                  {request.timeline.length > 0 && (
+                    <details className="border-t border-[var(--border)] pt-2">
+                      <summary className="cursor-pointer text-xs font-semibold text-[var(--primary)]">
+                        Status timeline ({request.timeline.length})
+                      </summary>
+                      <ol className="mt-2 space-y-2">
+                        {request.timeline.map((event, index) => (
+                          <li key={`${request.id}-${index}`} className="text-xs text-[var(--text-secondary)]">
+                            <span className="font-mono-num">{event.time}</span>
+                            {' · '}
+                            <span className="font-semibold capitalize">{event.label}</span>
+                            {event.detail ? ` — ${event.detail}` : ''}
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
+                </article>
+              ))}
+              {filteredSosRequests.length === 0 && (
+                <p className="rounded-xl border border-[var(--border)] p-4 text-center text-xs text-[var(--text-secondary)]">
+                  No SOS requests match your search.
+                </p>
+              )}
+              <PaginationBar
+                compact
+                page={sosPager.page}
+                pageSize={sosPager.pageSize}
+                totalItems={sosPager.totalItems}
+                onPageChange={sosPager.setPage}
               />
             </>
           )}
