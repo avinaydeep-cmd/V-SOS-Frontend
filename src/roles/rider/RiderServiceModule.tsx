@@ -7,6 +7,7 @@ import {
   Phone,
   Search,
   Star,
+  LocateFixed,
   Wrench,
 } from 'lucide-react';
 import {
@@ -20,6 +21,8 @@ import { BottomSheet } from '../../components/mobile/BottomSheet';
 import { PaginationBar, usePagination } from '../../components/common/DataTableControls';
 import { buildSerialLookup, formatOrgSerial } from '../../utils/serial';
 import { apiClient } from '../../services/apiClient';
+import { nativeBridge } from '../../services/nativeBridge';
+import { HYDERABAD_AREAS } from '../../data/seedData';
 
 const getTomorrowDate = () => {
   const tomorrow = new Date();
@@ -48,17 +51,18 @@ export const RiderServiceModule: React.FC = () => {
     respondToAdditionalWork,
     rateBooking,
     createComplaint,
+    updateRiderLocation,
   } = useAppState();
 
   const vehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
 
   const [tab, setTab] = useState<'discover' | 'bookings'>('discover');
   const [outletFilter, setOutletFilter] = useState<'all' | 'showroom' | 'garage' | 'brand_match'>('all');
-  const [radiusKm, setRadiusKm] = useState<number>(20);
+  const radiusKm = 20;
   const [searchQuery, setSearchQuery] = useState('');
-  const [onlyOpen, setOnlyOpen] = useState(false);
-  const [onlySOS, setOnlySOS] = useState(false);
   const [onlySpares, setOnlySpares] = useState(false);
+  const [locationBusy, setLocationBusy] = useState(false);
+  const [locationMessage, setLocationMessage] = useState<string | null>(null);
 
   const [selectedOutlet, setSelectedOutlet] = useState<ServiceOutlet | null>(null);
   const [bookingStep, setBookingStep] = useState<'detail' | 'book' | 'confirmed'>('detail');
@@ -126,12 +130,14 @@ export const RiderServiceModule: React.FC = () => {
         return { outlet: o, straight, road, isBrandMatch, priorityScore };
       })
       .filter(({ outlet, road, isBrandMatch }) => {
-        if (road > radiusKm) return false;
+        const straight = haversineKm(riderProfile.lat, riderProfile.lng, outlet.lat, outlet.lng);
+        const isOnline = outlet.type === 'garage'
+          ? outlet.sosEnabled && !outlet.temporaryPause
+          : outlet.isOpenNow;
+        if (straight > radiusKm || !isOnline) return false;
         if (outletFilter === 'showroom' && outlet.type !== 'showroom') return false;
         if (outletFilter === 'garage' && outlet.type !== 'garage') return false;
         if (outletFilter === 'brand_match' && (!isBrandMatch || outlet.type !== 'showroom')) return false;
-        if (onlyOpen && !outlet.isOpenNow) return false;
-        if (onlySOS && !outlet.sosEnabled) return false;
         if (onlySpares && outlet.sparesInventory.length === 0) return false;
         if (
           searchQuery.trim() &&
@@ -155,8 +161,6 @@ export const RiderServiceModule: React.FC = () => {
     vehicle,
     radiusKm,
     outletFilter,
-    onlyOpen,
-    onlySOS,
     onlySpares,
     searchQuery,
   ]);
@@ -170,10 +174,7 @@ export const RiderServiceModule: React.FC = () => {
     [bookings]
   );
   const outletsPager = usePagination(filteredOutlets, 6, [
-    radiusKm,
     outletFilter,
-    onlyOpen,
-    onlySOS,
     onlySpares,
     searchQuery,
   ]);
@@ -197,6 +198,34 @@ export const RiderServiceModule: React.FC = () => {
     setSelectedParts([]);
     setProblemDesc('');
     setBookingError(null);
+  };
+
+  const findNearbyWithDeviceLocation = async () => {
+    setLocationBusy(true);
+    setLocationMessage(null);
+    try {
+      const location = await nativeBridge.requestLocation();
+      if (!location.ok || location.lat === undefined || location.lng === undefined) {
+        throw new Error(location.error || 'Unable to access device location.');
+      }
+      const nearestArea = [...HYDERABAD_AREAS]
+        .map((area) => ({
+          area,
+          distance: haversineKm(location.lat!, location.lng!, area.lat, area.lng),
+        }))
+        .sort((a, b) => a.distance - b.distance)[0]?.area.name || riderProfile.area;
+      await updateRiderLocation({
+        area: nearestArea,
+        lat: location.lat,
+        lng: location.lng,
+        accuracy: location.accuracy || 15,
+      });
+      setLocationMessage(`Showing online outlets within ${radiusKm} km of your current location.`);
+    } catch (error) {
+      setLocationMessage(error instanceof Error ? error.message : 'Unable to update your location.');
+    } finally {
+      setLocationBusy(false);
+    }
   };
 
   const togglePart = (part: string) => {
@@ -298,6 +327,25 @@ export const RiderServiceModule: React.FC = () => {
               />
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Online garages and open showrooms within <strong className="text-[var(--text-primary)]">20 km</strong>
+                {' '}of {riderProfile.area}
+              </p>
+              <button
+                type="button"
+                onClick={() => void findNearbyWithDeviceLocation()}
+                disabled={locationBusy}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 text-xs font-semibold text-[var(--primary)] disabled:opacity-50"
+              >
+                <LocateFixed className="h-4 w-4" />
+                {locationBusy ? 'Finding location…' : 'Use current location'}
+              </button>
+            </div>
+            {locationMessage && (
+              <p role="status" className="text-[11px] text-[var(--text-secondary)]">{locationMessage}</p>
+            )}
+
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               {[
                 { id: 'all', label: 'All Outlets' },
@@ -321,49 +369,7 @@ export const RiderServiceModule: React.FC = () => {
             </div>
 
             <div className="pt-2 border-t border-[var(--border)] space-y-3">
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="text-[var(--text-secondary)]">
-                    Radius from {riderProfile.area}
-                  </span>
-                  <span className="font-mono-num font-bold text-[var(--text-primary)]">
-                    {radiusKm} km (0–50 km)
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={50}
-                  step={2}
-                  value={radiusKm}
-                  onChange={(e) => setRadiusKm(Number(e.target.value))}
-                  className="w-full accent-[#D92732] cursor-pointer"
-                />
-              </div>
-
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setOnlyOpen((v) => !v)}
-                  className={`rounded-xl border px-3 py-1.5 font-medium min-h-[36px] ${
-                    onlyOpen
-                      ? 'border-[var(--success)] bg-[var(--success)]/12 text-[var(--success)]'
-                      : 'border-[var(--border)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  Open Now
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOnlySOS((v) => !v)}
-                  className={`rounded-xl border px-3 py-1.5 font-medium min-h-[36px] ${
-                    onlySOS
-                      ? 'border-[var(--primary)] bg-[var(--primary)]/12 text-[var(--primary)]'
-                      : 'border-[var(--border)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  SOS Available
-                </button>
                 <button
                   type="button"
                   onClick={() => setOnlySpares((v) => !v)}
@@ -385,7 +391,7 @@ export const RiderServiceModule: React.FC = () => {
                 No outlets found within {radiusKm} km
               </p>
               <p className="text-xs text-[var(--text-secondary)]">
-                Expand the search radius up to 50 km or clear active filters.
+                Try another outlet type or clear active filters.
               </p>
             </div>
           ) : (
@@ -430,7 +436,7 @@ export const RiderServiceModule: React.FC = () => {
                       {outlet.sosEnabled && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[var(--success)] font-semibold">24/7 SOS ON</span>
+                          <span className="text-[var(--success)] font-semibold">SOS ready</span>
                         </>
                       )}
                       {outlet.isCallOnly && (

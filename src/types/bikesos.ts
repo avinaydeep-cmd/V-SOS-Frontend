@@ -183,7 +183,10 @@ export interface SOSRequest {
   status: SOSStatus;
   eligibleGarageIds: string[];
   currentGarageId: string | null;
+  hasAssignment: boolean;
   currentGarageName?: string;
+  currentGarageArea?: string;
+  currentGaragePhone?: string;
   rejectedGarageIds: string[];
   attemptNumber: number;
   countdownSeconds: number;
@@ -197,7 +200,15 @@ export interface SOSRequest {
   totalGarageFee: number;
   paymentMethod?: 'UPI' | 'Card';
   bikeSosFeePaid: boolean;
+  sosFeePayment?: {
+    status: string;
+    amountInr: number;
+    orderId?: string;
+    paymentId?: string;
+    createdAt?: string;
+  };
   refundStatus: RefundStatus;
+  refundEligibility?: string;
   refundReason?: string;
   cancellationReason?: string;
   rating?: number;

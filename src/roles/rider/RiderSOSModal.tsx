@@ -15,7 +15,6 @@ import { haversineKm, roadDistanceKm, useAppState } from '../../context/AppState
 import { HYDERABAD_AREAS, IMAGES } from '../../data/seedData';
 import { nativeBridge } from '../../services/nativeBridge';
 import { BottomSheet } from '../../components/mobile/BottomSheet';
-import { HyderabadMap } from '../../components/maps/HyderabadMap';
 import { Motorcycle3D } from '../../components/three/Motorcycle3D';
 import { apiClient } from '../../services/apiClient';
 import { openRazorpayCheckout, RazorpayPaymentResponse } from '../../services/razorpayCheckout';
@@ -34,6 +33,31 @@ const QUICK_ISSUES = [
   'Chain snapped / came off',
   'Engine overheating',
 ];
+
+const GooglePickupMap: React.FC<{ lat: number; lng: number; area: string }> = ({ lat, lng, area }) => {
+  const coordinates = `${lat},${lng}`;
+  const embedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(coordinates)}&z=15&output=embed`;
+  const directionsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coordinates)}`;
+  return (
+    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+      <iframe
+        title={`SOS pickup location near ${area}`}
+        src={embedUrl}
+        className="h-full min-h-52 w-full border-0"
+        loading="lazy"
+        referrerPolicy="no-referrer-when-downgrade"
+      />
+      <a
+        href={directionsUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="block border-t border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--primary)]"
+      >
+        Open pickup in Google Maps
+      </a>
+    </div>
+  );
+};
 
 function createSosIdempotencyKey(): string {
   const identifier =
@@ -63,6 +87,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
     cancelSOSRequest,
     rateSOSRequest,
     retrySOSDispatch,
+    requestRefund,
     setActiveRole,
   } = useAppState();
 
@@ -74,6 +99,8 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
   const [showCancelPrompt, setShowCancelPrompt] = useState(false);
   const [ratingVal, setRatingVal] = useState(5);
   const [reviewText, setReviewText] = useState('');
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [ratingBusy, setRatingBusy] = useState(false);
   const [sharedToast, setSharedToast] = useState(false);
   const [sosQuote, setSosQuote] = useState<{
     riderSosFeeInr: number;
@@ -89,18 +116,52 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [startingNewSos, setStartingNewSos] = useState(false);
+  const [retryingDispatch, setRetryingDispatch] = useState(false);
+  const [requestingRefund, setRequestingRefund] = useState(false);
+  const [operationError, setOperationError] = useState<string | null>(null);
+  const [successToast, setSuccessToast] = useState<string | null>(null);
+  const gpsRequestedForOpen = useRef(false);
   const paymentAttemptKey = useRef<string | null>(null);
   const paymentSuccess = useRef<RazorpayPaymentResponse | null>(null);
+  const previousSosStatus = useRef<{ id: string; status: string } | null>(null);
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
   const latestRiderRequest = sosRequests.find((s) => s.riderId === riderProfile.id);
+  const cancelledRefundPending =
+    latestRiderRequest?.status === 'cancelled' &&
+    latestRiderRequest.bikeSosFeePaid &&
+    !latestRiderRequest.hasAssignment &&
+    latestRiderRequest.refundStatus !== 'refunded';
   const latestRiderSOS =
     activeRiderSOS ||
-    (!startingNewSos && latestRiderRequest?.status !== 'cancelled' ? latestRiderRequest : undefined);
+    (!startingNewSos && (latestRiderRequest?.status !== 'cancelled' || cancelledRefundPending)
+      ? latestRiderRequest
+      : undefined);
 
   useEffect(() => {
     if (activeRiderSOS) setStartingNewSos(false);
   }, [activeRiderSOS?.id]);
+
+  useEffect(() => {
+    if (!latestRiderSOS) {
+      previousSosStatus.current = null;
+      return;
+    }
+    const previous = previousSosStatus.current;
+    if (previous?.id === latestRiderSOS.id && previous.status !== latestRiderSOS.status) {
+      if (latestRiderSOS.status === 'accepted') setSuccessToast('A garage accepted your SOS request.');
+      if (latestRiderSOS.status === 'failed_no_garage') {
+        setSuccessToast('No garage accepted yet. Retry with your existing payment or request a refund.');
+      }
+      if (latestRiderSOS.status === 'repair_completed') {
+        setSuccessToast('Roadside assistance is complete. You can start another SOS when needed.');
+      }
+      if (latestRiderSOS.status === 'cancelled' && latestRiderSOS.refundEligibility) {
+        setSuccessToast('SOS cancelled before garage acceptance. Your paid fee can be submitted for refund review.');
+      }
+    }
+    previousSosStatus.current = { id: latestRiderSOS.id, status: latestRiderSOS.status };
+  }, [latestRiderSOS?.id, latestRiderSOS?.status]);
 
   const handleStartAnotherSOS = () => {
     setStartingNewSos(true);
@@ -132,6 +193,18 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
       : quoteLoading
         ? 'Loading quote'
         : 'Quote unavailable';
+  const feePaymentStatus =
+    latestRiderSOS?.refundStatus === 'refunded' || latestRiderSOS?.sosFeePayment?.status === 'REFUNDED'
+      ? 'Refunded'
+      : latestRiderSOS?.sosFeePayment?.status === 'CAPTURED' || latestRiderSOS?.bikeSosFeePaid
+        ? 'Paid'
+        : 'Payment pending';
+
+  useEffect(() => {
+    if (!successToast) return;
+    const timer = window.setTimeout(() => setSuccessToast(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [successToast]);
 
   useEffect(() => {
     if (!open || demoMode) return;
@@ -168,7 +241,12 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
     try {
       const issueSummary = issue.trim() || 'Roadside mechanical breakdown';
       if (demoMode) {
-        await createSOSRequest(issueSummary, paymentMethod);
+        const result = await createSOSRequest(issueSummary, paymentMethod);
+        setSuccessToast(
+          result.status === 'FAILED_NO_GARAGE'
+            ? 'No garage is available yet. Retry this SOS or request a refund; no second payment is needed.'
+            : 'SOS request sent to nearby garages.'
+        );
         setStartingNewSos(false);
         return;
       }
@@ -230,10 +308,15 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
         }
       }
 
-      await createSOSRequest(issueSummary, paymentMethod, {
+      const result = await createSOSRequest(issueSummary, paymentMethod, {
         paymentId: payment.id,
         idempotencyKey,
       });
+      setSuccessToast(
+        result.status === 'FAILED_NO_GARAGE'
+          ? 'Payment verified. No garage is available yet; retry this SOS or request a refund without paying again.'
+          : 'Payment verified. Your SOS request has been sent to nearby garages.'
+      );
       setStartingNewSos(false);
       paymentAttemptKey.current = null;
       paymentSuccess.current = null;
@@ -272,6 +355,79 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
     setGpsStatusMsg(`GPS confirmed (±${res.accuracy || 12}m) near ${nearest?.area.name || riderProfile.area}.`);
   };
 
+  useEffect(() => {
+    if (!open) {
+      gpsRequestedForOpen.current = false;
+      return;
+    }
+    if (demoMode || gpsRequestedForOpen.current) return;
+    gpsRequestedForOpen.current = true;
+    void handleAcquireGPS();
+  }, [open, demoMode]);
+
+  const handleRetrySOS = async (sosId: string) => {
+    setRetryingDispatch(true);
+    setOperationError(null);
+    try {
+      const result = await retrySOSDispatch(sosId);
+      setSuccessToast(
+        result.status === 'OFFERED'
+          ? `Retry sent to ${result.garageName || 'a nearby garage'}. Your existing SOS fee is still paid.`
+          : 'No garage is online yet. Your fee remains paid; retry later or request a refund.'
+      );
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to retry this SOS.');
+    } finally {
+      setRetryingDispatch(false);
+    }
+  };
+
+  const handleRequestSosRefund = async (sosId: string) => {
+    setRequestingRefund(true);
+    setOperationError(null);
+    try {
+      await requestRefund(sosId);
+      setSuccessToast('Refund request submitted for review.');
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to submit the refund request.');
+    } finally {
+      setRequestingRefund(false);
+    }
+  };
+
+  const handleCancelSOS = async () => {
+    if (!latestRiderSOS) return;
+    setCancelBusy(true);
+    setOperationError(null);
+    try {
+      await cancelSOSRequest(latestRiderSOS.id, cancelReason || 'Rider cancelled request');
+      setShowCancelPrompt(false);
+      setSuccessToast(
+        latestRiderSOS.bikeSosFeePaid
+          ? 'SOS cancelled before garage acceptance. Your paid SOS fee is eligible for refund review.'
+          : 'SOS request cancelled.'
+      );
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to cancel this SOS.');
+    } finally {
+      setCancelBusy(false);
+    }
+  };
+
+  const handleRateSOS = async () => {
+    if (!latestRiderSOS) return;
+    setRatingBusy(true);
+    setOperationError(null);
+    try {
+      await rateSOSRequest(latestRiderSOS.id, ratingVal, reviewText || 'Prompt roadside rescue.');
+      setSuccessToast('Thank you. Your rating has been submitted.');
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to submit your rating.');
+    } finally {
+      setRatingBusy(false);
+    }
+  };
+
   return (
     <BottomSheet
       open={open}
@@ -285,6 +441,48 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
       }
     >
       <div className="space-y-4">
+        {successToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed left-1/2 top-20 z-[10000] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 rounded-xl border border-[var(--success)]/35 bg-[var(--surface)] px-4 py-3 text-sm font-semibold text-[var(--success)] shadow-xl"
+          >
+            {successToast}
+          </div>
+        )}
+
+        {latestRiderSOS && (
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[var(--text-primary)]">SOS payment details</p>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Razorpay · {latestRiderSOS.sosFeePayment?.orderId || latestRiderSOS.code}
+                </p>
+                {latestRiderSOS.sosFeePayment?.paymentId && (
+                  <p className="mt-1 break-all font-mono-num text-[10px] text-[var(--text-secondary)]">
+                    Payment ID: {latestRiderSOS.sosFeePayment.paymentId}
+                  </p>
+                )}
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
+                  ₹{latestRiderSOS.sosFeePayment?.amountInr || latestRiderSOS.bikeSosFee}
+                </p>
+                <p className={`mt-1 text-[11px] font-bold ${feePaymentStatus === 'Paid' ? 'text-[var(--success)]' : 'text-[var(--warning)]'}`}>
+                  {feePaymentStatus}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {operationError && (
+          <p role="alert" className="rounded-xl border border-[var(--danger)]/35 bg-[var(--danger)]/10 px-3 py-2 text-xs text-[var(--danger)]">
+            {operationError}
+          </p>
+        )}
+
         {/* STEP 1: CONFIRMATION SCREEN */}
         {!latestRiderSOS && (
           <>
@@ -356,6 +554,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                 </div>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">{riderProfile.address}</p>
+              <GooglePickupMap lat={riderProfile.lat} lng={riderProfile.lng} area={riderProfile.area} />
             </div>
 
             {/* Issue Chips */}
@@ -475,6 +674,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
               disabled={
                 !selectedVehicle ||
                 paymentBusy ||
+                locatingGps ||
                 (!demoMode && (!sosQuote || quoteLoading || Boolean(quoteError)))
               }
               onClick={() => void handleConfirmSOS()}
@@ -489,7 +689,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
           </>
         )}
 
-        {/* STEP 2 & 3: OFFERED / 30-SEC COUNTDOWN */}
+        {/* STEP 2 & 3: OFFERED / 60-SECOND COUNTDOWN */}
         {latestRiderSOS && latestRiderSOS.status === 'offered' && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center rounded-2xl border border-[var(--primary)]/40 bg-[var(--surface-secondary)] p-4">
@@ -513,28 +713,24 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                   </span>
                 </div>
                 <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
-                  Offering to {assignedGarage?.name}
+                  Offering to {assignedGarage?.name || latestRiderSOS.currentGarageName || 'nearby garage'}
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  {assignedGarage?.area} · {latestRiderSOS.garageDistanceKm} km away · ETA {latestRiderSOS.etaMinutes} min
+                  {assignedGarage?.area || latestRiderSOS.currentGarageArea || latestRiderSOS.area} · {latestRiderSOS.garageDistanceKm} km away · ETA {latestRiderSOS.etaMinutes} min
                 </p>
                 <div className="w-full h-2 rounded-full bg-[var(--surface)] overflow-hidden border border-[var(--border)]">
                   <div
                     className="h-full bg-[var(--primary)] transition-all duration-1000"
-                    style={{ width: `${(latestRiderSOS.countdownSeconds / 30) * 100}%` }}
+                    style={{ width: `${(latestRiderSOS.countdownSeconds / 60) * 100}%` }}
                   />
                 </div>
                 <p className="text-[11px] text-[var(--text-secondary)]">
-                  Auto-cascades to the next nearest SOS-enabled garage if unanswered within 30s.
+                  Auto-cascades to the next nearest online garage if unanswered within 60s.
                 </p>
               </div>
             </div>
 
-            <HyderabadMap
-              activeSOS={latestRiderSOS}
-              outlets={outlets.filter((o) => o.type === 'garage')}
-              className="h-52"
-            />
+            <GooglePickupMap lat={latestRiderSOS.lat} lng={latestRiderSOS.lng} area={latestRiderSOS.area} />
 
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3.5 space-y-2.5">
               <div className="flex flex-wrap gap-2">
@@ -582,13 +778,11 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      cancelSOSRequest(latestRiderSOS.id, cancelReason || 'Rider cancelled request');
-                      setShowCancelPrompt(false);
-                    }}
-                    className="rounded-xl bg-[var(--danger)] px-4 text-xs font-semibold text-white min-h-[44px]"
+                    disabled={cancelBusy}
+                    onClick={() => void handleCancelSOS()}
+                    className="rounded-xl bg-[var(--danger)] px-4 text-xs font-semibold text-white min-h-[44px] disabled:opacity-50"
                   >
-                    Confirm
+                    {cancelBusy ? 'Cancelling...' : 'Confirm'}
                   </button>
                 </div>
               )}
@@ -608,10 +802,10 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                     {latestRiderSOS.status.replace(/_/g, ' ')}
                   </div>
                   <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
-                    {assignedGarage?.name}
+                    {assignedGarage?.name || latestRiderSOS.currentGarageName || 'Assigned garage'}
                   </h3>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Mechanic: <span className="text-[var(--text-primary)] font-semibold">{latestRiderSOS.assignedMechanicName}</span> ·{' '}
+                    {assignedGarage?.area || latestRiderSOS.currentGarageArea || latestRiderSOS.area} · Mechanic: <span className="text-[var(--text-primary)] font-semibold">{latestRiderSOS.assignedMechanicName || 'Assigned mechanic'}</span> ·{' '}
                     {latestRiderSOS.garageDistanceKm} km · ETA{' '}
                     <span className="font-mono-num text-[var(--text-primary)] font-semibold">
                       {latestRiderSOS.etaMinutes} min
@@ -619,13 +813,15 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <a
-                    href={`tel:${assignedGarage?.phone}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] min-h-[42px]"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[var(--success)]" />
-                    <span>Call Mechanic</span>
-                  </a>
+                  {(assignedGarage?.phone || latestRiderSOS.currentGaragePhone) && (
+                    <a
+                      href={`tel:${assignedGarage?.phone || latestRiderSOS.currentGaragePhone}`}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] min-h-[42px]"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-[var(--success)]" />
+                      <span>Call Garage</span>
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -646,11 +842,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                 </div>
               )}
 
-              <HyderabadMap
-                activeSOS={latestRiderSOS}
-                outlets={outlets.filter((o) => o.type === 'garage')}
-                className="h-56"
-              />
+              <GooglePickupMap lat={latestRiderSOS.lat} lng={latestRiderSOS.lng} area={latestRiderSOS.area} />
 
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)] p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -710,7 +902,9 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                 <span className="text-[var(--text-secondary)]">
                   BIKE SOS Platform Fee{latestRiderSOS.paymentMethod ? ` (${latestRiderSOS.paymentMethod})` : ''}
                 </span>
-                <span className="font-mono-num font-bold text-[var(--success)]">₹50 · Settled</span>
+                <span className="font-mono-num font-bold text-[var(--success)]">
+                  ₹{latestRiderSOS.bikeSosFee} · Settled
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[var(--text-secondary)]">
@@ -755,12 +949,11 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                 />
                 <button
                   type="button"
-                  onClick={() =>
-                    rateSOSRequest(latestRiderSOS.id, ratingVal, reviewText || 'Prompt roadside rescue.')
-                  }
-                  className="w-full h-11 rounded-xl bg-[var(--success)] text-xs font-bold text-white"
+                  disabled={ratingBusy}
+                  onClick={() => void handleRateSOS()}
+                  className="w-full h-11 rounded-xl bg-[var(--success)] text-xs font-bold text-white disabled:opacity-50"
                 >
-                  Submit Rating &amp; Close
+                  {ratingBusy ? 'Submitting...' : 'Submit Rating &amp; Close'}
                 </button>
               </div>
             ) : (
@@ -780,7 +973,7 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
 
         {/* STEP 7: FAILED / UNABLE TO SERVICE -> ₹50 REFUND TRACKER */}
         {latestRiderSOS &&
-          ['failed_no_garage', 'unable_to_service'].includes(latestRiderSOS.status) && (
+          ['failed_no_garage', 'unable_to_service', 'cancelled'].includes(latestRiderSOS.status) && (
             <div className="space-y-4">
               <div className="rounded-2xl border border-[var(--danger)]/45 bg-[var(--danger)]/10 p-4 flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-[var(--danger)] shrink-0 mt-0.5" />
@@ -788,11 +981,39 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                   <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
                     {latestRiderSOS.status === 'failed_no_garage'
                       ? 'No Garage Available Right Now'
-                      : 'Mechanic Unable to Service On-Site'}
+                      : latestRiderSOS.status === 'unable_to_service'
+                        ? 'Mechanic Unable to Service On-Site'
+                        : 'SOS Cancelled Before Garage Acceptance'}
                   </h3>
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">{latestRiderSOS.refundReason}</p>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                    {latestRiderSOS.status === 'cancelled'
+                      ? 'You cancelled before a garage accepted. Your captured SOS fee can be submitted for refund review.'
+                      : latestRiderSOS.refundReason}
+                  </p>
                 </div>
               </div>
+
+              {latestRiderSOS.status !== 'unable_to_service' && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">Current pickup location</p>
+                    {latestRiderSOS.status === 'failed_no_garage' && (
+                      <button
+                        type="button"
+                        disabled={locatingGps}
+                        onClick={() => void handleAcquireGPS()}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[11px] font-semibold text-[var(--primary)] disabled:opacity-50"
+                      >
+                        {locatingGps ? 'Locating...' : 'Refresh GPS'}
+                      </button>
+                    )}
+                  </div>
+                  {latestRiderSOS.status === 'failed_no_garage' && gpsStatusMsg && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">{gpsStatusMsg}</p>
+                  )}
+                  <GooglePickupMap lat={riderProfile.lat} lng={riderProfile.lng} area={riderProfile.area} />
+                </div>
+              )}
 
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)] p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -824,24 +1045,38 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                   })}
                 </div>
                 <p className="text-[11px] text-[var(--text-secondary)]">
-                  Eligible BIKE SOS fees are recorded for refund processing if the job is unserviceable. Direct garage charges are handled separately.
+                  {latestRiderSOS.status === 'cancelled'
+                    ? 'A cancellation before garage acceptance is eligible for refund review. The captured fee remains paid until approved and processed.'
+                    : 'Eligible BIKE SOS fees are recorded for refund processing if the job is unserviceable. Direct garage charges are handled separately.'}
                 </p>
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {demoMode ? (
+                {latestRiderSOS.status === 'failed_no_garage' &&
+                  !['initiated', 'processing', 'refunded'].includes(latestRiderSOS.refundStatus) && (
                   <button
                     type="button"
-                    onClick={() => retrySOSDispatch(latestRiderSOS.id)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-xs font-semibold text-white min-h-[44px]"
+                    disabled={retryingDispatch || requestingRefund}
+                    onClick={() => void handleRetrySOS(latestRiderSOS.id)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-xs font-semibold text-white min-h-[44px] disabled:opacity-50"
                   >
-                    Retry SOS Dispatch
+                    {retryingDispatch ? 'Retrying...' : 'Retry with Existing Payment'}
                   </button>
-                ) : (
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    This request cannot be retried with its original payment. To request help again, start a new SOS;
-                    it will receive a new quote and payment flow.
-                  </p>
+                )}
+                {latestRiderSOS.refundStatus === 'none' &&
+                  latestRiderSOS.bikeSosFeePaid &&
+                  (latestRiderSOS.status !== 'cancelled' ||
+                    (!latestRiderSOS.hasAssignment &&
+                      (!latestRiderSOS.refundEligibility ||
+                        latestRiderSOS.refundEligibility === 'ELIGIBLE_RIDER_CANCELLED_PRE_ACCEPTANCE'))) && (
+                  <button
+                    type="button"
+                    disabled={requestingRefund || retryingDispatch}
+                    onClick={() => void handleRequestSosRefund(latestRiderSOS.id)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] min-h-[44px] disabled:opacity-50"
+                  >
+                    {requestingRefund ? 'Submitting...' : 'Request SOS Fee Refund'}
+                  </button>
                 )}
                 {demoMode && (
                   <button
@@ -856,13 +1091,15 @@ export const RiderSOSModal: React.FC<RiderSOSModalProps> = ({
                     <span>View Refund in Admin Queue</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={handleStartAnotherSOS}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-xs font-semibold text-white min-h-[44px]"
-                >
-                  Start Another SOS
-                </button>
+                {latestRiderSOS.refundStatus === 'refunded' && (
+                  <button
+                    type="button"
+                    onClick={handleStartAnotherSOS}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-xs font-semibold text-white min-h-[44px]"
+                  >
+                    Start Another SOS
+                  </button>
+                )}
               </div>
             </div>
           )}

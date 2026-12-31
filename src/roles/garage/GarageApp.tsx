@@ -522,24 +522,9 @@ export const GarageApp: React.FC = () => {
           </div>
         </div>
       }
-      headerActions={
-        <button
-          type="button"
-          disabled={garage.verificationStatus !== 'approved'}
-          onClick={() => toggleGarageSOS(garage.id)}
-          className={`flex items-center gap-1.5 rounded-xl px-3 h-9 text-xs font-bold transition-colors disabled:opacity-45 ${
-            garage.sosEnabled
-              ? 'bg-[var(--success)] text-white shadow-sm'
-              : 'bg-[var(--surface-secondary)] border border-[var(--border)] text-[var(--text-secondary)]'
-          }`}
-        >
-          <Power className="w-3.5 h-3.5" />
-          <span>{garage.sosEnabled ? '24/7 SOS ON' : '24/7 SOS OFF'}</span>
-        </button>
-      }
     >
       <div className="space-y-5">
-        {/* Prominent 24/7 SOS Status Banner */}
+        {/* Online availability */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
           <div>
             <div className="flex items-center gap-2 text-xs">
@@ -561,23 +546,39 @@ export const GarageApp: React.FC = () => {
               {garage.verificationStatus !== 'approved'
                 ? 'Requires Admin approval before accepting SOS requests.'
                 : garage.sosEnabled
-                ? 'Online · Nearest riders see you for 24/7 SOS dispatch.'
-                : 'Offline · Excluded from SOS dispatch until turned ON.'}
+                ? 'Online · Eligible for nearby rider requests.'
+                : 'Offline · Hidden from nearby rider searches and SOS dispatch.'}
             </div>
           </div>
 
           <button
             type="button"
+            role="switch"
+            aria-checked={garage.sosEnabled}
             disabled={garage.verificationStatus !== 'approved'}
             onClick={() => toggleGarageSOS(garage.id)}
-            className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold min-h-[46px] transition-colors disabled:opacity-45 shrink-0 ${
+            className={`inline-flex w-full sm:w-auto items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-xs font-bold min-h-[46px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] disabled:opacity-45 ${
               garage.sosEnabled
                 ? 'bg-[var(--success)] text-white shadow-sm'
                 : 'bg-[var(--surface-secondary)] border border-[var(--border)] text-[var(--text-secondary)]'
             }`}
           >
-            <Power className="w-4 h-4" />
-            <span>{garage.sosEnabled ? '24/7 SOS ON' : '24/7 SOS OFF'}</span>
+            <span className="inline-flex items-center gap-2">
+              <Power className="w-4 h-4" />
+              <span>{garage.sosEnabled ? 'Go offline' : 'Go online'}</span>
+            </span>
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                garage.sosEnabled ? 'bg-white/30' : 'bg-[var(--border)]'
+              }`}
+            >
+              <span
+                className={`absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                  garage.sosEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </span>
           </button>
         </div>
 
@@ -651,8 +652,8 @@ export const GarageApp: React.FC = () => {
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
                   {garage.sosEnabled
-                    ? `When a rider presses SOS near ${garage.area}, the 30-second dispatch alert appears here.`
-                    : 'Turn ON 24/7 SOS above to receive emergency breakdown requests.'}
+                    ? `When a rider requests help near ${garage.area}, a 60-second response alert appears here.`
+                    : 'Go online to receive nearby service and SOS requests.'}
                 </p>
               </div>
             )}
@@ -1409,7 +1410,7 @@ export const GarageApp: React.FC = () => {
                     Garage Partner Registration
                   </h3>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Requires BIKE SOS Admin verification before activating 24/7 SOS dispatch. Subscription pricing is loaded from the server.
+                    Requires BIKE SOS Admin verification before enabling online requests. Subscription pricing is loaded from the server.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">

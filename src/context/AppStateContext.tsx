@@ -98,6 +98,7 @@ interface RiderProfile {
   defaultAddressId?: string;
   name: string;
   phone: string;
+  email: string;
   area: string;
   address: string;
   lat: number;
@@ -169,6 +170,7 @@ const EMPTY_PRODUCTION_STATE: PersistedState = {
     id: '',
     name: '',
     phone: '',
+    email: '',
     area: 'Madhapur',
     address: 'Madhapur, Hyderabad',
     lat: 17.4486,
@@ -217,6 +219,7 @@ const SANDBOX_FALLBACK_STATE: PersistedState = {
     id: 'rider-1',
     name: 'Ananya Reddy',
     phone: '+91 91210 88220',
+    email: '',
     area: 'Madhapur',
     address: 'Cyber Pearl Gate 2, Hitech City Rd, Madhapur, Hyderabad',
     lat: 17.4486,
@@ -275,7 +278,7 @@ interface AppStateContextValue extends PersistedState {
   syncError: string | null;
   pushEnabled: boolean;
   setPushEnabled: (v: boolean) => void;
-  refreshFromServer: () => Promise<void>;
+  refreshFromServer: (location?: { lat: number; lng: number }) => Promise<void>;
   verifyOtpAndLogin: (countryCode: string, phone: string, otp: string, name?: string) => Promise<void>;
   loginWithPassword: (countryCode: string, phone: string, password: string) => Promise<void>;
   registerWithPassword: (countryCode: string, phone: string, password: string, fullName: string) => Promise<void>;
@@ -394,6 +397,12 @@ interface AppStateContextValue extends PersistedState {
   setActiveRole: (role: UserRole) => void;
   setLanguage: (lang: LanguageCode) => void;
   updateRiderProfile: (patch: Partial<RiderProfile>) => void;
+  saveRiderAccount: (patch: { name: string; email: string; address: string }) => Promise<void>;
+  requestRiderPhoneChangeOtp: (
+    countryCode: string,
+    phone: string
+  ) => Promise<{ sent: boolean; maskedPhone: string; devOtpHint?: string }>;
+  confirmRiderPhoneChange: (countryCode: string, phone: string, otp: string) => Promise<void>;
   setRiderArea: (areaName: string) => void;
   updateRiderLocation: (location: { area: string; lat: number; lng: number; accuracy: number }) => Promise<void>;
   setSelectedVehicleId: (id: string) => void;
@@ -408,13 +417,17 @@ interface AppStateContextValue extends PersistedState {
     issueSummary: string,
     paymentMethod: 'UPI' | 'Card',
     payment?: { paymentId: string; idempotencyKey: string }
-  ) => Promise<void>;
+  ) => Promise<{ status: string; sosId?: string }>;
   acceptSOSRequest: (sosId: string, garageId: string, mechanicId?: string) => void;
   rejectSOSRequest: (sosId: string, garageId: string, reason?: string) => void;
   updateSOSStatus: (sosId: string, status: SOSStatus, mechanicId?: string) => void;
-  cancelSOSRequest: (sosId: string, reason: string) => void;
-  rateSOSRequest: (sosId: string, rating: number, review: string) => void;
-  retrySOSDispatch: (sosId: string) => void;
+  cancelSOSRequest: (sosId: string, reason: string) => Promise<void>;
+  rateSOSRequest: (sosId: string, rating: number, review: string) => Promise<void>;
+  retrySOSDispatch: (sosId: string) => Promise<{
+    status: string;
+    garageName?: string;
+    attemptNumber?: number;
+  }>;
   toggleGarageSOS: (garageId: string) => void;
   updateOutlet: (id: string, patch: Partial<ServiceOutlet>) => void;
   createOutletService: (
@@ -962,7 +975,24 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   }, []);
 
-  const hydrateProductionV1 = useCallback(async (user: AuthUser) => {
+  const hydrateProductionV1 = useCallback(async (user: AuthUser, location?: { lat: number; lng: number }) => {
+    const riderMeRes = user.role === 'rider' ? await apiClient.getRiderMe() : undefined;
+    const riderMeProfile = recordValue(riderMeRes?.profile || riderMeRes?.rider);
+    const riderAddresses = Array.isArray(riderMeProfile.addresses)
+      ? (riderMeProfile.addresses as Array<Record<string, unknown>>)
+      : [];
+    const riderDefaultAddress =
+      riderAddresses.find((address) => Boolean(address.isDefault)) || riderAddresses[0];
+    const discoveryParams =
+      user.role === 'rider'
+        ? {
+            lat: location?.lat ?? Number(riderDefaultAddress?.lat ?? 17.4486),
+            lng: location?.lng ?? Number(riderDefaultAddress?.lng ?? 78.3908),
+            radiusKm: 20,
+            type: 'ALL' as const,
+            onlineOnly: true,
+          }
+        : { lat: 17.4486, lng: 78.3908, radiusKm: 50, type: 'ALL' as const };
     const [
       discoveryRes,
       activeSosRes,
@@ -976,7 +1006,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       subscriptionPlansRes,
     ] =
       await Promise.all([
-        apiClient.discoverOutlets({ lat: 17.4486, lng: 78.3908, radiusKm: 50, type: 'ALL' }),
+        apiClient.discoverOutlets(discoveryParams),
         user.role === 'rider' ? Promise.resolve(undefined) : apiClient.getActiveSosV1(),
         user.role === 'rider' ? apiClient.getSosHistoryV1() : Promise.resolve(undefined),
         apiClient.getBookingsV1(),
@@ -1107,6 +1137,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const riderUser = recordValue(rider.user);
       const riderProfile = recordValue(riderUser.profile);
       const sosRefund = recordValue(s.sosRefund);
+      const sosFeePayment = recordValue(s.sosFeePayment);
       const vehicle = recordValue(s.vehicle);
       const vehicleBrand = recordValue(vehicle.brand);
       const assignment = recordValue(s.assignment);
@@ -1132,7 +1163,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       status: mapApiSosStatusToUi(String(s.status)),
       eligibleGarageIds: [],
       currentGarageId: String(s.currentGarageId || assignment.garageBranchId || '') || null,
+      hasAssignment: Boolean(assignment.id),
       currentGarageName: currentGarage.name ? String(currentGarage.name) : undefined,
+      currentGarageArea: currentGarage.area ? String(currentGarage.area) : undefined,
+      currentGaragePhone: currentGarage.phone ? String(currentGarage.phone) : undefined,
       rejectedGarageIds: [],
       attemptNumber: Number(s.attemptNumber ?? 0),
       countdownSeconds: s.offerExpiresAt
@@ -1148,7 +1182,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       totalGarageFee: Number(s.totalGarageFeeInr ?? 0),
       paymentMethod: undefined,
       bikeSosFeePaid: Boolean(s.bikeSosFeePaid),
+      sosFeePayment: sosFeePayment.status
+        ? {
+            status: String(sosFeePayment.status),
+            amountInr: Number(sosFeePayment.amountInr ?? s.bikeSosFeeInr ?? 0),
+            orderId: sosFeePayment.razorpayOrderId ? String(sosFeePayment.razorpayOrderId) : undefined,
+            paymentId: sosFeePayment.razorpayPaymentId ? String(sosFeePayment.razorpayPaymentId) : undefined,
+            createdAt: sosFeePayment.createdAt ? String(sosFeePayment.createdAt) : undefined,
+          }
+        : undefined,
       refundStatus: sosRefund.status ? mapApiRefundStatus(sosRefund.status) : 'none',
+      refundEligibility: sosRefund.eligibility ? String(sosRefund.eligibility) : undefined,
       createdAt: String(s.createdAt || ''),
       timeline: Array.isArray(s.statusHistory)
         ? (s.statusHistory as Array<Record<string, unknown>>).map((h) => ({
@@ -1225,15 +1269,18 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let historyPatch: ServiceHistoryRecord[] | undefined;
 
     if (user.role === 'rider') {
-      const rRes = await apiClient.getRiderMe();
+      const rRes = riderMeRes || (await apiClient.getRiderMe());
       const rp = (rRes.profile || rRes.rider || {}) as Record<string, unknown>;
+      const riderUser = recordValue(rp.user);
+      const userProfile = recordValue(riderUser.profile);
       const addresses = Array.isArray(rp.addresses) ? (rp.addresses as Array<Record<string, unknown>>) : [];
       const defaultAddress = addresses.find((address) => Boolean(address.isDefault)) || addresses[0];
       riderProfilePatch = {
         id: String(rp.id || user.id),
         defaultAddressId: defaultAddress?.id ? String(defaultAddress.id) : undefined,
-        name: user.name,
-        phone: user.phone,
+        name: String(userProfile.fullName || user.name),
+        phone: String(riderUser.phone || user.phone),
+        email: String(userProfile.email || ''),
         area: String(defaultAddress?.area || ''),
         address: String(defaultAddress?.fullText || ''),
         lat: Number(defaultAddress?.lat || 0),
@@ -1390,7 +1437,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   }, []);
 
-  const refreshFromServer = useCallback(async () => {
+  const refreshFromServer = useCallback(async (location?: { lat: number; lng: number }) => {
     try {
       if (demoMode) {
         const res = await apiClient.bootstrapSandbox();
@@ -1398,7 +1445,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         applySandboxSnapshot(res.data, res.user);
         setSyncError(null);
       } else if (authUser) {
-        await hydrateProductionV1(authUser);
+        await hydrateProductionV1(authUser, location);
         setSyncError(null);
       }
     } catch (err) {
@@ -1409,6 +1456,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
   }, [demoMode, authUser, applySandboxSnapshot, hydrateProductionV1, reportError]);
+
+  const enterProductionSession = (user: AuthUser) => {
+    setAuthUser(user);
+    setSyncError(null);
+    void hydrateProductionV1(user)
+      .then(() => setSyncError(null))
+      .catch((err) => reportError(err, 'Signed in, but some account data could not be loaded.'));
+    nativeBridge.triggerHaptic('success');
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -1439,7 +1495,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               avatarInitials: me.user.name.slice(0, 2).toUpperCase() || 'BS',
             };
             setAuthUser(uiUser);
-            await hydrateProductionV1(uiUser);
+            void hydrateProductionV1(uiUser)
+              .then(() => setSyncError(null))
+              .catch((err) => reportError(err, 'Signed in, but some account data could not be loaded.'));
           }
         }
       } catch {
@@ -1454,7 +1512,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => {
       mounted = false;
     };
-  }, [applySandboxSnapshot, hydrateProductionV1]);
+  }, [applySandboxSnapshot, hydrateProductionV1, reportError]);
 
   // Connect authenticated Socket.IO + register FCM device token when signed in
   useEffect(() => {
@@ -1533,9 +1591,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       supervisorId: res.user.supervisorId,
       avatarInitials: res.user.name.slice(0, 2).toUpperCase() || 'BS',
     };
-    await hydrateProductionV1(uiUser);
-    setAuthUser(uiUser);
-    nativeBridge.triggerHaptic('success');
+    enterProductionSession(uiUser);
   };
 
   const loginWithPassword = async (countryCode: string, phone: string, password: string) => {
@@ -1566,9 +1622,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       supervisorId: res.user.supervisorId,
       avatarInitials: res.user.name.slice(0, 2).toUpperCase() || 'BS',
     };
-    await hydrateProductionV1(uiUser);
-    setAuthUser(uiUser);
-    nativeBridge.triggerHaptic('success');
+    enterProductionSession(uiUser);
   };
 
   const registerWithPassword = async (
@@ -1605,9 +1659,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       supervisorId: res.user.supervisorId,
       avatarInitials: res.user.name.slice(0, 2).toUpperCase() || 'BS',
     };
-    await hydrateProductionV1(uiUser);
-    setAuthUser(uiUser);
-    nativeBridge.triggerHaptic('success');
+    enterProductionSession(uiUser);
   };
 
   const registerPartner: AppStateContextValue['registerPartner'] = async (params) => {
@@ -1647,9 +1699,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       supervisorId: res.user.supervisorId,
       avatarInitials: res.user.name.slice(0, 2).toUpperCase() || 'BP',
     };
-    await hydrateProductionV1(uiUser);
-    setAuthUser(uiUser);
-    nativeBridge.triggerHaptic('success');
+    enterProductionSession(uiUser);
   };
 
   const provisionSupervisorAccount: AppStateContextValue['provisionSupervisorAccount'] = async (params) => {
@@ -2079,10 +2129,68 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const apiPatch: Record<string, unknown> = {};
     if (patch.name !== undefined) apiPatch.fullName = patch.name;
+    if (patch.email !== undefined && patch.email.trim()) apiPatch.email = patch.email.trim();
     if (patch.trustedContact !== undefined) apiPatch.trustedContactPhone = patch.trustedContact;
     if (Object.keys(apiPatch).length > 0) {
       apiClient.updateRiderMe(apiPatch).catch((err) => reportError(err, 'Failed to save rider profile'));
     }
+  };
+
+  const saveRiderAccount: AppStateContextValue['saveRiderAccount'] = async (patch) => {
+    const name = patch.name.trim();
+    const email = patch.email.trim();
+    const addressText = patch.address.trim();
+    if (name.length < 2) throw new Error('Enter your full name.');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+    if (addressText.length < 4) throw new Error('Enter a more complete default address.');
+
+    if (demoMode) {
+      await apiClient.updateRiderProfileSandbox({ name, email, address: addressText });
+    } else {
+      await apiClient.updateRiderMe({ fullName: name, email: email || null });
+      const currentAddress = {
+        label: 'Current',
+        area: state.riderProfile.area,
+        fullText: addressText,
+        lat: state.riderProfile.lat,
+        lng: state.riderProfile.lng,
+        isDefault: true,
+      };
+      const response = state.riderProfile.defaultAddressId
+        ? await apiClient.updateRiderAddressV1(state.riderProfile.defaultAddressId, currentAddress)
+        : await apiClient.createRiderAddressV1(currentAddress);
+      setState((prev) => ({
+        ...prev,
+        riderProfile: { ...prev.riderProfile, defaultAddressId: response.address.id },
+      }));
+    }
+    setState((prev) => ({
+      ...prev,
+      riderProfile: { ...prev.riderProfile, name, email, address: addressText },
+    }));
+    setAuthUser((prev) => (prev ? { ...prev, name } : prev));
+  };
+
+  const requestRiderPhoneChangeOtp: AppStateContextValue['requestRiderPhoneChangeOtp'] = async (
+    countryCode,
+    phone
+  ) => {
+    const response = await apiClient.requestRiderPhoneChangeOtp({ countryCode, phone });
+    return {
+      sent: response.sent,
+      maskedPhone: response.maskedPhone,
+      devOtpHint: response.devOtpHint,
+    };
+  };
+
+  const confirmRiderPhoneChange: AppStateContextValue['confirmRiderPhoneChange'] = async (
+    countryCode,
+    phone,
+    otp
+  ) => {
+    const response = await apiClient.confirmRiderPhoneChange({ countryCode, phone, otp });
+    setState((prev) => ({ ...prev, riderProfile: { ...prev.riderProfile, phone: response.phone } }));
+    setAuthUser((prev) => (prev ? { ...prev, phone: response.phone } : prev));
   };
 
   const setRiderArea = (areaName: string) => {
@@ -2104,7 +2212,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       },
     }));
     if (demoMode) {
-      apiClient.updateRiderProfileSandbox({ area: areaName }).catch((err) => reportError(err, 'Failed to update locality'));
+      apiClient.updateRiderProfileSandbox({ area: areaName })
+        .then(() => refreshFromServer({ lat: found.lat, lng: found.lng }))
+        .catch((err) => reportError(err, 'Failed to update locality'));
       return;
     }
     const address = {
@@ -2125,6 +2235,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           riderProfile: { ...p.riderProfile, defaultAddressId: response.address.id },
         }))
       )
+      .then(() => refreshFromServer({ lat: found.lat, lng: found.lng }))
       .catch((err) => reportError(err, 'Failed to update locality'));
   };
 
@@ -2153,6 +2264,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       if (demoMode) {
         await apiClient.updateRiderProfileSandbox(addressPatch);
+        await refreshFromServer({ lat, lng });
         return;
       }
       const address = {
@@ -2170,6 +2282,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...p,
         riderProfile: { ...p.riderProfile, defaultAddressId: response.address.id },
       }));
+      await refreshFromServer({ lat, lng });
     } catch (error) {
       reportError(error, 'Failed to save GPS location');
       throw error;
@@ -2211,6 +2324,11 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!demoMode) {
       apiClient
         .updateVehicle(id, {
+          brandName: patch.brand,
+          modelName: patch.model,
+          category: patch.category?.toUpperCase(),
+          regNumber: patch.regNumber,
+          year: patch.year,
           odometerKm: patch.odometer,
           isPrimary: patch.isPrimary,
           reminderDaysInterval: patch.reminderDaysInterval,
@@ -2235,7 +2353,15 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((p) => {
       const remaining = p.vehicles.filter((v) => v.id !== id);
       if (remaining.length === 0) return p;
-      return { ...p, vehicles: remaining, selectedVehicleId: remaining[0].id };
+      const removedPrimary = p.vehicles.find((vehicle) => vehicle.id === id)?.isPrimary;
+      const nextVehicles = removedPrimary
+        ? remaining.map((vehicle, index) => ({ ...vehicle, isPrimary: index === 0 }))
+        : remaining;
+      return {
+        ...p,
+        vehicles: nextVehicles,
+        selectedVehicleId: p.selectedVehicleId === id ? remaining[0].id : p.selectedVehicleId,
+      };
     });
   };
 
@@ -2253,7 +2379,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const activeRiderSOS = state.sosRequests.find(
     (s) =>
       (s.riderId === state.riderProfile.id || s.riderId === authUser?.id) &&
-      !['repair_completed', 'unable_to_service', 'failed_no_garage', 'cancelled'].includes(s.status)
+      s.status !== 'repair_completed' &&
+      !(
+        ['failed_no_garage', 'unable_to_service'].includes(s.status) &&
+        s.refundStatus === 'refunded'
+      ) &&
+      !(
+        s.status === 'cancelled' &&
+        (!s.bikeSosFeePaid ||
+          s.hasAssignment ||
+          s.refundStatus === 'refunded')
+      )
   );
 
   useEffect(() => {
@@ -2276,8 +2412,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     issueSummary: string,
     paymentMethod: 'UPI' | 'Card',
     payment?: { paymentId: string; idempotencyKey: string }
-  ): Promise<void> => {
-    if (activeRiderSOS) return;
+  ): Promise<{ status: string; sosId?: string }> => {
+    if (activeRiderSOS) {
+      throw new Error('Resolve your existing SOS request before creating another one.');
+    }
     const veh = state.vehicles.find((v) => v.id === state.selectedVehicleId) || state.vehicles[0];
     if (!veh) {
       throw new Error('Add a vehicle before raising SOS.');
@@ -2289,7 +2427,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (demoMode) {
         await apiClient.createSOSSandbox(issueSummary, paymentMethod, veh.id);
         await refreshFromServer();
-        return;
+        addNotification({
+          targetRole: 'rider',
+          title: 'SOS request created',
+          message: 'Your roadside assistance request is active.',
+          type: 'sos',
+        });
+        return { status: 'OFFERED' };
       }
       if (!payment?.paymentId || !payment.idempotencyKey) {
         throw new Error('Verified SOS fee payment is required before dispatch.');
@@ -2308,9 +2452,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         idempotencyKey: payment.idempotencyKey,
         paymentId: payment.paymentId,
       })
-      const created = res.sos as { id?: string };
+      const created = res.sos as { id?: string; status?: string };
       if (created?.id) socketClient.subscribeSos(created.id);
       await refreshFromServer();
+      addNotification({
+        targetRole: 'rider',
+        title: created?.status === 'FAILED_NO_GARAGE' ? 'SOS request saved' : 'SOS request created',
+        message:
+          created?.status === 'FAILED_NO_GARAGE'
+            ? 'No garage is available yet. Your SOS payment remains recorded; retry later or request a refund.'
+            : 'Your paid roadside assistance request is being dispatched.',
+        type: 'sos',
+      });
+      return { status: created?.status || 'OFFERED', sosId: created?.id };
     } catch (error) {
       reportError(error, 'Failed to dispatch SOS request');
       throw error;
@@ -2341,34 +2495,71 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     req.then(() => refreshFromServer()).catch((err) => reportError(err, 'Failed to update SOS status'));
   };
 
-  const cancelSOSRequest = (sosId: string, reason: string) => {
+  const cancelSOSRequest = async (sosId: string, reason: string) => {
     const req = demoMode
       ? apiClient.updateSOSStatusSandbox(sosId, { action: 'cancel', reason })
       : apiClient.cancelSosV1(sosId, reason);
-    req.then(() => refreshFromServer()).catch((err) => reportError(err, 'Failed to cancel SOS'));
+    try {
+      await req;
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to cancel SOS');
+      throw error;
+    }
   };
 
-  const rateSOSRequest = (sosId: string, rating: number, review: string) => {
+  const rateSOSRequest = async (sosId: string, rating: number, review: string) => {
     nativeBridge.triggerHaptic('success');
     const req = demoMode
       ? apiClient.updateSOSStatusSandbox(sosId, { action: 'rate', rating, review })
       : apiClient.rateSosV1(sosId, rating, review);
-    req.then(() => refreshFromServer()).catch((err) => reportError(err, 'Failed to submit rating'));
+    try {
+      await req;
+      await refreshFromServer();
+    } catch (error) {
+      reportError(error, 'Failed to submit rating');
+      throw error;
+    }
   };
 
-  const retrySOSDispatch = (sosId: string) => {
+  const retrySOSDispatch = async (sosId: string) => {
     nativeBridge.triggerHaptic('sos');
-    if (!demoMode) {
-      reportError(
-        new Error('Create a new SOS request and complete its new quote and payment flow.'),
-        'This SOS dispatch cannot be retried'
-      );
-      return;
+    try {
+      if (demoMode) {
+        await apiClient.updateSOSStatusSandbox(sosId, { action: 'retry' });
+        await refreshFromServer();
+        addNotification({
+          targetRole: 'rider',
+          title: 'SOS retry started',
+          message: 'Your existing SOS request is being dispatched again.',
+          type: 'sos',
+        });
+        return { status: 'OFFERED' };
+      }
+
+      const location = state.riderProfile;
+      const result = await apiClient.retrySosV1(sosId, {
+        lat: location.lat,
+        lng: location.lng,
+        area: location.area,
+        address: location.address,
+        gpsAccuracyMeters: location.gpsAccuracy >= 1 ? location.gpsAccuracy : undefined,
+      });
+      await refreshFromServer();
+      addNotification({
+        targetRole: 'rider',
+        title: result.status === 'OFFERED' ? 'SOS retry sent' : 'No garage available',
+        message:
+          result.status === 'OFFERED'
+            ? `Your existing paid SOS is now offered to ${result.garageName || 'a nearby garage'}.`
+            : 'Your SOS fee remains paid. Retry later or request a refund.',
+        type: 'sos',
+      });
+      return result;
+    } catch (error) {
+      reportError(error, 'Failed to retry SOS');
+      throw error;
     }
-    apiClient
-      .updateSOSStatusSandbox(sosId, { action: 'retry' })
-      .then(() => refreshFromServer())
-      .catch((err) => reportError(err, 'Failed to retry SOS'));
   };
 
   const toggleGarageSOS = (garageId: string) => {
@@ -2992,6 +3183,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       try {
         await apiClient.requestRefundSandbox(sosRequestId, requestNote);
         await refreshFromServer();
+        addNotification({
+          targetRole: 'rider',
+          title: 'Refund request submitted',
+          message: 'Your SOS fee refund request is waiting for review.',
+          type: 'refund',
+        });
       } catch (err) {
         reportError(err, 'Failed to submit refund request');
         throw err;
@@ -3003,6 +3200,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       nativeBridge.triggerHaptic('success');
       await apiClient.requestRefundV1(sosRequestId, requestNote);
       await refreshFromServer();
+      addNotification({
+        targetRole: 'rider',
+        title: 'Refund request submitted',
+        message: 'Your SOS fee refund request is waiting for review.',
+        type: 'refund',
+      });
     } catch (err) {
       reportError(err, 'Failed to submit refund request');
       throw err;
@@ -3296,6 +3499,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setActiveRole,
         setLanguage,
         updateRiderProfile,
+        saveRiderAccount,
+        requestRiderPhoneChangeOtp,
+        confirmRiderPhoneChange,
         setRiderArea,
         updateRiderLocation,
         setSelectedVehicleId,

@@ -1,11 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  Bike,
   Bell,
+  ChevronRight,
+  Clock3,
   Download,
   Globe,
   Headphones,
   LogOut,
   MapPin,
+  ReceiptText,
+  Settings,
   Send,
   ShieldCheck,
   Smartphone,
@@ -18,11 +24,17 @@ import { nativeBridge } from '../../services/nativeBridge';
 import { ThemeSwitcherControl } from '../../components/mobile/ThemeSwitcherControl';
 import { formatOrgSerial } from '../../utils/serial';
 import { PaginationBar, usePagination } from '../../components/common/DataTableControls';
+import { RiderVehiclesAndHistory } from './RiderVehiclesAndHistory';
 
-export const RiderProfile: React.FC = () => {
+export const RiderProfile: React.FC<{ onBookService?: () => void }> = ({ onBookService }) => {
   const {
     riderProfile,
+    vehicles,
+    history,
     updateRiderProfile,
+    saveRiderAccount,
+    requestRiderPhoneChangeOtp,
+    confirmRiderPhoneChange,
     setRiderArea,
     language,
     setLanguage,
@@ -49,6 +61,27 @@ export const RiderProfile: React.FC = () => {
   const [refundStatusFilter, setRefundStatusFilter] = useState('all');
   const [requestingRefundId, setRequestingRefundId] = useState<string | null>(null);
   const [refundRequestError, setRefundRequestError] = useState<string | null>(null);
+  const [accountName, setAccountName] = useState(riderProfile.name);
+  const [accountEmail, setAccountEmail] = useState(riderProfile.email);
+  const [accountAddress, setAccountAddress] = useState(riderProfile.address);
+  const [accountSaving, setAccountSaving] = useState(false);
+  const [accountFeedback, setAccountFeedback] = useState<string | null>(null);
+  const [phoneDraft, setPhoneDraft] = useState('');
+  const [phoneOtp, setPhoneOtp] = useState('');
+  const [phoneOtpSent, setPhoneOtpSent] = useState(false);
+  const [phoneRequestBusy, setPhoneRequestBusy] = useState(false);
+  const [phoneChangeError, setPhoneChangeError] = useState<string | null>(null);
+  const [phoneChangeHint, setPhoneChangeHint] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<
+    'overview' | 'account' | 'vehicles' | 'history' | 'refunds' | 'support' | 'settings'
+  >('overview');
+  const [historySubviewOpen, setHistorySubviewOpen] = useState(false);
+
+  useEffect(() => {
+    setAccountName(riderProfile.name);
+    setAccountEmail(riderProfile.email);
+    setAccountAddress(riderProfile.address);
+  }, [riderProfile.name, riderProfile.email, riderProfile.address]);
 
   const myRefunds = refunds.filter((r) => r.riderId === riderProfile.id);
   const mySOS = sosRequests.filter((s) => s.riderId === riderProfile.id);
@@ -89,6 +122,44 @@ export const RiderProfile: React.FC = () => {
     (refund) => refund.requestedAt && (refund.status === 'refunded' || refund.status === 'rejected')
   ).length;
   const activeTicket = supportTickets[0];
+  const profileSections = [
+    {
+      id: 'account' as const,
+      label: 'Personal information',
+      detail: 'Name, phone number, email and address',
+      icon: User,
+    },
+    {
+      id: 'vehicles' as const,
+      label: 'My vehicles',
+      detail: `${vehicles.length} saved`,
+      icon: Bike,
+    },
+    {
+      id: 'history' as const,
+      label: 'My rides & service history',
+      detail: `${mySOS.length} SOS requests · ${history.length} service records`,
+      icon: Clock3,
+    },
+    {
+      id: 'refunds' as const,
+      label: 'Refund requests',
+      detail: `${requestedRefundsCount} requested · ${resolvedRefundsCount} resolved`,
+      icon: ReceiptText,
+    },
+    {
+      id: 'support' as const,
+      label: 'Help & support',
+      detail: activeTicket ? `Ticket ${activeTicket.displayId}` : 'Support tickets and help',
+      icon: Headphones,
+    },
+    {
+      id: 'settings' as const,
+      label: 'Settings',
+      detail: 'Theme, locality, language and alerts',
+      icon: Settings,
+    },
+  ];
 
   const handleRefundRequest = async (sosRequestId: string) => {
     setRequestingRefundId(sosRequestId);
@@ -148,6 +219,56 @@ export const RiderProfile: React.FC = () => {
     setPrivacyNotice('Your BIKE SOS personal data archive has been downloaded.');
   };
 
+  const handleSaveAccount = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setAccountSaving(true);
+    setAccountFeedback(null);
+    try {
+      await saveRiderAccount({ name: accountName, email: accountEmail, address: accountAddress });
+      setAccountFeedback('Profile details saved.');
+    } catch (error) {
+      setAccountFeedback(error instanceof Error ? error.message : 'Unable to save profile details.');
+    } finally {
+      setAccountSaving(false);
+    }
+  };
+
+  const handleRequestPhoneOtp = async () => {
+    setPhoneRequestBusy(true);
+    setPhoneChangeError(null);
+    setPhoneChangeHint(null);
+    try {
+      const result = await requestRiderPhoneChangeOtp('+91', phoneDraft);
+      if (!result.sent && !result.devOtpHint) {
+        throw new Error('The verification code could not be delivered. Try again shortly.');
+      }
+      setPhoneOtpSent(true);
+      setPhoneChangeHint(
+        `Verification code sent to ${result.maskedPhone}.${result.devOtpHint ? ` Dev code: ${result.devOtpHint}` : ''}`
+      );
+    } catch (error) {
+      setPhoneChangeError(error instanceof Error ? error.message : 'Unable to send a verification code.');
+    } finally {
+      setPhoneRequestBusy(false);
+    }
+  };
+
+  const handleConfirmPhoneChange = async () => {
+    setPhoneRequestBusy(true);
+    setPhoneChangeError(null);
+    try {
+      await confirmRiderPhoneChange('+91', phoneDraft, phoneOtp);
+      setPhoneDraft('');
+      setPhoneOtp('');
+      setPhoneOtpSent(false);
+      setPhoneChangeHint('Phone number updated and verified.');
+    } catch (error) {
+      setPhoneChangeError(error instanceof Error ? error.message : 'Unable to verify this phone number.');
+    } finally {
+      setPhoneRequestBusy(false);
+    }
+  };
+
   const handlePushToggle = async () => {
     const next = !pushEnabled;
     setPushEnabled(next);
@@ -164,10 +285,96 @@ export const RiderProfile: React.FC = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="space-y-4">
+      {activeSection === 'overview' ? (
+        <div className="space-y-4">
+          <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">Profile</h2>
+          <button
+            type="button"
+            onClick={() => setActiveSection('account')}
+            className="flex min-h-[92px] w-full items-center gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm"
+          >
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-[var(--primary)]/45 bg-[var(--surface-secondary)] text-[var(--primary)]">
+              <User className="h-7 w-7" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-display text-base font-bold text-[var(--text-primary)]">
+                {riderProfile.name || 'Rider'}
+              </span>
+              <span className="mt-1 block truncate text-sm text-[var(--text-secondary)]">
+                {riderProfile.phone}
+              </span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-[var(--text-secondary)]" />
+          </button>
+          <nav
+            aria-label="Profile sections"
+            className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 shadow-sm"
+          >
+            {profileSections.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setHistorySubviewOpen(false);
+                    setActiveSection(item.id);
+                  }}
+                  className="flex min-h-[76px] w-full items-center gap-4 border-b border-[var(--border)] py-3 text-left last:border-b-0"
+                >
+                  <Icon className="h-5 w-5 shrink-0 text-[var(--text-secondary)]" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold text-[var(--text-primary)]">{item.label}</span>
+                    <span className="mt-1 block truncate text-xs text-[var(--text-secondary)]">{item.detail}</span>
+                  </span>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-[var(--text-secondary)]" />
+                </button>
+              );
+            })}
+          </nav>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="min-h-[44px] w-full rounded-xl border border-[var(--danger)]/30 text-sm font-semibold text-[var(--danger)]"
+          >
+            Sign Out
+          </button>
+        </div>
+      ) : (activeSection !== 'history' || !historySubviewOpen) ? (
+        <div className="flex min-h-[44px] items-center gap-3">
+          <button
+            type="button"
+            aria-label="Back to profile"
+            onClick={() => {
+              setHistorySubviewOpen(false);
+              setActiveSection('overview');
+            }}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--primary)]"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">
+            {profileSections.find((section) => section.id === activeSection)?.label}
+          </h2>
+        </div>
+      ) : null}
+
+      {(activeSection === 'vehicles' || activeSection === 'history') && (
+        <RiderVehiclesAndHistory
+          key={activeSection}
+          initialTab={activeSection === 'vehicles' ? 'vehicles' : 'history-menu'}
+          onBookService={onBookService || (() => {})}
+          onSubpageChange={setHistorySubviewOpen}
+        />
+      )}
+
       {/* Account, Theme, Permissions, Language */}
+      {(activeSection === 'account' || activeSection === 'settings') && (
       <div className="space-y-4">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4">
+          {activeSection === 'account' && (
+          <>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)]/10 border border-[var(--primary)]/25 text-[var(--primary)]">
@@ -192,6 +399,114 @@ export const RiderProfile: React.FC = () => {
             </button>
           </div>
 
+          <form onSubmit={(event) => void handleSaveAccount(event)} className="space-y-3 border-t border-[var(--border)] pt-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="text-xs text-[var(--text-secondary)]">
+                Full name
+                <input
+                  type="text"
+                  autoComplete="name"
+                  value={accountName}
+                  onChange={(event) => setAccountName(event.target.value)}
+                  minLength={2}
+                  maxLength={80}
+                  required
+                  className="mt-1 h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                />
+              </label>
+              <label className="text-xs text-[var(--text-secondary)]">
+                Email
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={accountEmail}
+                  onChange={(event) => setAccountEmail(event.target.value)}
+                  maxLength={254}
+                  className="mt-1 h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
+                />
+              </label>
+            </div>
+            <label className="block text-xs text-[var(--text-secondary)]">
+              Default address
+              <textarea
+                value={accountAddress}
+                onChange={(event) => setAccountAddress(event.target.value)}
+                minLength={4}
+                maxLength={240}
+                rows={2}
+                required
+                className="mt-1 w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 text-[var(--text-primary)]"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                disabled={accountSaving}
+                className="min-h-[40px] rounded-xl bg-[var(--primary)] px-4 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {accountSaving ? 'Saving…' : 'Save profile'}
+              </button>
+              {accountFeedback && <span role="status" className="text-[11px] text-[var(--text-secondary)]">{accountFeedback}</span>}
+            </div>
+          </form>
+
+          <div className="space-y-2 border-t border-[var(--border)] pt-3">
+            <label className="block text-xs font-semibold text-[var(--text-primary)]">
+              Change phone number (verification required)
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex min-w-0 flex-1">
+                <span className="inline-flex h-11 items-center rounded-l-xl border border-r-0 border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs text-[var(--text-secondary)]">+91</span>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  value={phoneDraft}
+                  onChange={(event) => setPhoneDraft(event.target.value.replace(/\D/g, '').slice(0, 10))}
+                  placeholder="New 10-digit mobile number"
+                  aria-label="New phone number"
+                  className="h-11 min-w-0 flex-1 rounded-r-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={phoneRequestBusy || phoneDraft.length !== 10}
+                onClick={() => void handleRequestPhoneOtp()}
+                className="min-h-[42px] rounded-xl border border-[var(--border)] px-3 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-50"
+              >
+                {phoneRequestBusy ? 'Please wait…' : 'Send verification code'}
+              </button>
+            </div>
+            {phoneOtpSent && (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={phoneOtp}
+                  onChange={(event) => setPhoneOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="6-digit code"
+                  aria-label="Phone verification code"
+                  className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-xs text-[var(--text-primary)]"
+                />
+                <button
+                  type="button"
+                  disabled={phoneRequestBusy || phoneOtp.length !== 6}
+                  onClick={() => void handleConfirmPhoneChange()}
+                  className="min-h-[42px] rounded-xl bg-[var(--primary)] px-4 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  Verify &amp; update
+                </button>
+              </div>
+            )}
+            {phoneChangeError && <p role="alert" className="text-[11px] text-[var(--danger)]">{phoneChangeError}</p>}
+            {phoneChangeHint && <p role="status" className="text-[11px] text-[var(--text-secondary)]">{phoneChangeHint}</p>}
+          </div>
+          </>
+          )}
+
+          {activeSection === 'settings' && (
+          <>
           <div className="pt-2 border-t border-[var(--border)] space-y-2">
             <label className="block text-xs font-semibold text-[var(--text-primary)]">
               Appearance Theme
@@ -270,8 +585,13 @@ export const RiderProfile: React.FC = () => {
           {pushStatus && (
             <div className="text-[11px] text-[var(--success)] font-medium">{pushStatus}</div>
           )}
+          </>
+          )}
         </div>
+      </div>
+      )}
 
+      {activeSection === 'refunds' && (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -393,8 +713,9 @@ export const RiderProfile: React.FC = () => {
             onPageSizeChange={refundPager.setPageSize}
           />
         </div>
+      )}
 
-        {/* Privacy & Data Controls */}
+      {activeSection === 'settings' && (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm space-y-3 text-xs">
           <div className="flex items-center gap-2 font-bold text-[var(--text-primary)]">
             <ShieldCheck className="w-4 h-4 text-[var(--success)]" /> Privacy &amp; Android Permissions
@@ -429,9 +750,10 @@ export const RiderProfile: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
+      )}
 
       {/* Support Chat & Tickets */}
+      {activeSection === 'support' && (
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm flex flex-col justify-between space-y-4">
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -518,6 +840,7 @@ export const RiderProfile: React.FC = () => {
           </form>
         </div>
       </div>
+      )}
     </div>
   );
 };

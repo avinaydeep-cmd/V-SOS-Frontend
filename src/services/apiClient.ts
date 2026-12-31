@@ -637,6 +637,23 @@ export const apiClient = {
     return v1<{ updated: boolean }>('/riders/me', { method: 'PATCH', body: JSON.stringify(patch) });
   },
 
+  requestRiderPhoneChangeOtp(body: { countryCode: string; phone: string }) {
+    return v1<{
+      sent: boolean;
+      maskedPhone: string;
+      expiresInSeconds: number;
+      resendCooldownSeconds: number;
+      devOtpHint?: string;
+    }>('/riders/me/phone-change/request', { method: 'POST', body: JSON.stringify(body) });
+  },
+
+  confirmRiderPhoneChange(body: { countryCode: string; phone: string; otp: string }) {
+    return v1<{ phone: string }>('/riders/me/phone-change/confirm', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
   createRiderAddressV1(body: {
     label: string;
     area: string;
@@ -673,13 +690,14 @@ export const apiClient = {
     return v1(`/riders/vehicles/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
-  discoverOutlets(params: { lat?: number; lng?: number; radiusKm?: number; type?: 'GARAGE' | 'SHOWROOM' | 'ALL'; brand?: string }) {
+  discoverOutlets(params: { lat?: number; lng?: number; radiusKm?: number; type?: 'GARAGE' | 'SHOWROOM' | 'ALL'; brand?: string; onlineOnly?: boolean }) {
     const qs = new URLSearchParams();
     if (params.lat !== undefined) qs.set('lat', String(params.lat));
     if (params.lng !== undefined) qs.set('lng', String(params.lng));
     if (params.radiusKm !== undefined) qs.set('radiusKm', String(params.radiusKm));
     if (params.type) qs.set('type', params.type);
     if (params.brand) qs.set('brand', params.brand);
+    if (params.onlineOnly !== undefined) qs.set('onlineOnly', String(params.onlineOnly));
     return v1<{ outlets?: unknown[]; garages?: unknown[]; showrooms?: unknown[] }>(`/discovery/outlets?${qs.toString()}`);
   },
 
@@ -719,6 +737,24 @@ export const apiClient = {
 
   getSosHistoryV1() {
     return v1<{ sosRequests: unknown[] }>('/sos/history');
+  },
+
+  retrySosV1(sosId: string, location: {
+    lat: number;
+    lng: number;
+    area: string;
+    address: string;
+    gpsAccuracyMeters?: number;
+  }) {
+    return v1<{
+      status: string;
+      sosRequestId: string;
+      garageName?: string;
+      attemptNumber?: number;
+    }>(`/sos/${encodeURIComponent(sosId)}/retry`, {
+      method: 'POST',
+      body: JSON.stringify(location),
+    });
   },
 
   cancelSosV1(sosId: string, reason: string) {

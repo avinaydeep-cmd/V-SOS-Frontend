@@ -4,7 +4,6 @@ import {
   Bot,
   Building2,
   ChevronRight,
-  Clock,
   Cog,
   Compass,
   Crosshair,
@@ -29,11 +28,10 @@ import { RiderSOSModal } from './RiderSOSModal';
 import { RiderBikeDoctor } from './RiderBikeDoctor';
 import { RiderServiceModule } from './RiderServiceModule';
 import { RiderMarketplace } from './RiderMarketplace';
-import { RiderVehiclesAndHistory } from './RiderVehiclesAndHistory';
 import { RiderProfile } from './RiderProfile';
 import { formatOrgSerial } from '../../utils/serial';
 
-type RiderTab = 'home' | 'service' | 'history' | 'explore' | 'profile';
+type RiderTab = 'home' | 'service' | 'explore' | 'profile';
 
 export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) => void }> = () => {
   const {
@@ -129,7 +127,6 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
   const navItems: MobileNavItem[] = [
     { id: 'home', label: t.navHome, icon: Home },
     { id: 'service', label: t.navService, icon: Wrench },
-    { id: 'history', label: t.navHistory, icon: Clock },
     { id: 'explore', label: 'Explore', icon: Compass },
     { id: 'profile', label: t.navProfile, icon: User },
   ];
@@ -269,7 +266,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setActiveTab('history')}
+                        onClick={() => setActiveTab('profile')}
                         className="min-h-[36px] px-2.5 rounded-xl bg-[var(--surface-secondary)] text-xs font-semibold text-[var(--primary)] whitespace-nowrap"
                       >
                         Fleet ({vehicles.length})
@@ -340,7 +337,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
                     />
                     <button
                       type="button"
-                      onClick={() => setActiveTab('history')}
+                      onClick={() => setActiveTab('profile')}
                       className="w-full h-11 rounded-xl bg-[var(--primary)] text-xs font-bold text-white"
                     >
                       + Add Bike or Scooter
@@ -468,7 +465,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
                   </span>
                   <button
                     type="button"
-                    onClick={() => setActiveTab(selectedVehicle ? 'service' : 'history')}
+                    onClick={() => setActiveTab(selectedVehicle ? 'service' : 'profile')}
                     className="rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-white min-h-[38px]"
                   >
                     {selectedVehicle ? t.bookService : 'Add Vehicle'}
@@ -616,7 +613,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
                   </h3>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('history')}
+                    onClick={() => setActiveTab('profile')}
                     className="text-xs font-semibold text-[var(--primary)]"
                   >
                     All Records →
@@ -627,7 +624,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
                     <button
                       key={rec.id}
                       type="button"
-                      onClick={() => setActiveTab('history')}
+                      onClick={() => setActiveTab('profile')}
                       className="w-full flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 py-2.5 text-left"
                     >
                       <div className="min-w-0">
@@ -650,10 +647,6 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
         )}
 
         {activeTab === 'service' && <RiderServiceModule />}
-
-        {activeTab === 'history' && (
-          <RiderVehiclesAndHistory onBookService={() => setActiveTab('service')} />
-        )}
 
         {activeTab === 'explore' && (
           <div className="space-y-4">
@@ -695,7 +688,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
           </div>
         )}
 
-        {activeTab === 'profile' && <RiderProfile />}
+        {activeTab === 'profile' && <RiderProfile onBookService={() => setActiveTab('service')} />}
       </div>
 
       {/* Location Selector Bottom Sheet */}
@@ -703,7 +696,7 @@ export const RiderApp: React.FC<{ onRegisterBackHandler?: (fn: () => boolean) =>
         open={locationSheetOpen}
         onClose={() => setLocationSheetOpen(false)}
         title="Hyderabad Service Location"
-        subtitle="Used for roadside SOS dispatch & 0–50 km workshop search"
+        subtitle="Used for roadside SOS dispatch & nearby search within 20 km"
       >
         <div className="space-y-4">
           <button

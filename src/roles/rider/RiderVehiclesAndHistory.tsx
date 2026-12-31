@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   BellRing,
   Bike,
   Check,
+  ChevronRight,
   Download,
   FileText,
+  Pencil,
   Plus,
   Trash2,
   Wrench,
@@ -15,8 +18,14 @@ import { SOSRequest, Vehicle } from '../../types/bikesos';
 import { DataCollectionToolbar, PaginationBar, usePagination } from '../../components/common/DataTableControls';
 import { formatOrgSerial } from '../../utils/serial';
 
-export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = ({
+export const RiderVehiclesAndHistory: React.FC<{
+  onBookService: () => void;
+  onSubpageChange?: (isOpen: boolean) => void;
+  initialTab?: 'history-menu' | 'history' | 'sos' | 'vehicles' | 'reminders';
+}> = ({
   onBookService,
+  onSubpageChange,
+  initialTab = 'history-menu',
 }) => {
   const {
     vehicles,
@@ -31,10 +40,11 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
     riderProfile,
   } = useAppState();
 
-  const [tab, setTab] = useState<'history' | 'sos' | 'vehicles' | 'reminders'>('history');
+  const [tab, setTab] = useState<'history-menu' | 'history' | 'sos' | 'vehicles' | 'reminders'>(initialTab);
   const [historySearch, setHistorySearch] = useState('');
   const [sosSearch, setSosSearch] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [brand, setBrand] = useState('Honda');
   const [model, setModel] = useState('Shine 125');
   const [regNumber, setRegNumber] = useState('TS09 MN 2045');
@@ -47,6 +57,7 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
   const [reminderErrors, setReminderErrors] = useState<Record<string, string>>({});
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0];
+  const editingVehicle = vehicles.find((v) => v.id === editingVehicleId);
   const vehicleHistory = selectedVehicle ? history.filter((h) => h.vehicleId === selectedVehicle.id) : [];
   const filteredHistory = vehicleHistory.filter((rec) => {
     const q = historySearch.trim().toLowerCase();
@@ -104,10 +115,24 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
     });
   };
 
-  const handleAddVehicle = (e: React.FormEvent) => {
+  const handleSaveVehicle = (e: React.FormEvent) => {
     e.preventDefault();
     const meta = BRAND_MODELS[brand]?.find((m) => m.name === model);
-    const category = meta?.category || 'sport';
+    const category = meta?.category || editingVehicle?.category || 'sport';
+    if (editingVehicleId) {
+      updateVehicle(editingVehicleId, {
+        brand,
+        model,
+        category,
+        regNumber: regNumber.toUpperCase(),
+        year,
+        odometer,
+      });
+      setShowAddForm(false);
+      setEditingVehicleId(null);
+      return;
+    }
+
     const nextDate = new Date();
     nextDate.setDate(nextDate.getDate() + 90);
 
@@ -130,6 +155,40 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
     setShowAddForm(false);
   };
 
+  const startAddVehicle = () => {
+    if (showAddForm) {
+      setShowAddForm(false);
+      setEditingVehicleId(null);
+      return;
+    }
+    setEditingVehicleId(null);
+    setBrand('Honda');
+    setModel(BRAND_MODELS.Honda[0].name);
+    setRegNumber('');
+    setYear(new Date().getFullYear());
+    setOdometer(0);
+    setShowAddForm(true);
+  };
+
+  const startEditVehicle = (vehicle: Vehicle) => {
+    setEditingVehicleId(vehicle.id);
+    setBrand(vehicle.brand);
+    setModel(vehicle.model);
+    setRegNumber(vehicle.regNumber);
+    setYear(vehicle.year);
+    setOdometer(vehicle.odometer);
+    setShowAddForm(true);
+  };
+
+  const brandOptions = Array.from(new Set([
+    ...Object.keys(BRAND_MODELS),
+    ...vehicles.map((vehicle) => vehicle.brand),
+  ]));
+  const modelOptions = Array.from(new Set([
+    ...(BRAND_MODELS[brand] || []).map((item) => item.name),
+    ...(editingVehicle && editingVehicle.brand === brand ? [editingVehicle.model] : []),
+  ]));
+
   const downloadInvoiceText = (rec: typeof history[number]) => {
     const content = `BIKE SOS DIGITAL INVOICE\nInvoice ID: ${rec.invoiceId}\nDate: ${rec.date}\nOutlet: ${rec.outletName}\nVehicle: ${rec.vehicleLabel}\nCategory: ${rec.serviceCategory}\nParts: ${rec.partsReplaced.join(', ') || 'None'}\nLabour: ${rec.labourDetails}\nTotal Paid to Outlet: ₹${rec.cost}\nBIKE SOS Commission: ₹0`;
     const blob = new Blob([content], { type: 'text/plain' });
@@ -144,46 +203,75 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
 
   return (
     <div className="space-y-4">
-      {/* Vehicle Selector Strip */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {vehicles.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            onClick={() => setSelectedVehicleId(v.id)}
-            className={`rounded-xl border px-3.5 py-2 text-xs font-semibold whitespace-nowrap min-h-[40px] transition-colors ${
-              v.id === selectedVehicle?.id
-                ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
-            }`}
-          >
-            {v.brand} {v.model} ({v.regNumber})
-          </button>
-        ))}
-      </div>
+      {tab === 'history-menu' && (
+        <nav
+          aria-label="Rides and service history"
+          className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 shadow-sm"
+        >
+          {[
+            { id: 'history' as const, label: 'Service history', detail: `${history.length} service records`, icon: Wrench },
+            { id: 'sos' as const, label: 'SOS requests', detail: `${riderSosRequests.length} requests`, icon: Bike },
+            { id: 'reminders' as const, label: 'Maintenance reminders', detail: `${vehicles.length} vehicles`, icon: BellRing },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  onSubpageChange?.(true);
+                }}
+                className="flex min-h-[76px] w-full items-center gap-4 border-b border-[var(--border)] py-3 text-left last:border-b-0"
+              >
+                <Icon className="h-5 w-5 shrink-0 text-[var(--text-secondary)]" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-[var(--text-primary)]">{item.label}</span>
+                  <span className="mt-1 block text-xs text-[var(--text-secondary)]">{item.detail}</span>
+                </span>
+                <ChevronRight className="h-5 w-5 shrink-0 text-[var(--text-secondary)]" />
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
-      {/* Sub-Tabs */}
-      <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm">
-        {[
-          { id: 'history', label: 'History' },
-          { id: 'sos', label: `SOS (${riderSosRequests.length})` },
-          { id: 'reminders', label: 'Reminders' },
-          { id: 'vehicles', label: `Vehicles (${vehicles.length})` },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id as typeof tab)}
-            className={`flex-1 rounded-xl py-2 text-xs font-semibold whitespace-nowrap min-h-[40px] ${
-              tab === t.id
-                ? 'bg-[var(--primary)] text-white'
-                : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {['history', 'sos', 'reminders'].includes(tab) && (
+        <>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('history-menu');
+                onSubpageChange?.(false);
+              }}
+              aria-label="Back to rides and service history"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--primary)]"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">
+              {tab === 'history' ? 'Service history' : tab === 'sos' ? 'SOS requests' : 'Maintenance reminders'}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {vehicles.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setSelectedVehicleId(v.id)}
+                className={`rounded-xl border px-3.5 py-2 text-xs font-semibold whitespace-nowrap min-h-[40px] transition-colors ${
+                  v.id === selectedVehicle?.id
+                    ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {v.brand} {v.model} ({v.regNumber})
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* SERVICE HISTORY TAB */}
       {tab === 'history' && (
@@ -507,30 +595,34 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
             </h3>
             <button
               type="button"
-              onClick={() => setShowAddForm((v) => !v)}
+              onClick={startAddVehicle}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-white min-h-[42px]"
             >
               <Plus className="w-4 h-4" />
-              <span>Add Vehicle</span>
+              <span>{showAddForm ? 'Cancel' : 'Add Vehicle'}</span>
             </button>
           </div>
 
           {showAddForm && (
             <form
-              onSubmit={handleAddVehicle}
+              onSubmit={handleSaveVehicle}
               className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm grid grid-cols-1 gap-3 text-xs"
             >
+              <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
+                {editingVehicleId ? 'Edit vehicle' : 'Add vehicle'}
+              </h4>
               <div>
                 <label className="block text-[var(--text-secondary)] font-medium mb-1">Brand</label>
                 <select
                   value={brand}
+                  required
                   onChange={(e) => {
                     setBrand(e.target.value);
-                    setModel(BRAND_MODELS[e.target.value][0].name);
+                    setModel(BRAND_MODELS[e.target.value]?.[0]?.name || '');
                   }}
                   className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
                 >
-                  {Object.keys(BRAND_MODELS).map((b) => (
+                  {brandOptions.map((b) => (
                     <option key={b} value={b}>
                       {b}
                     </option>
@@ -539,17 +631,22 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
               </div>
               <div>
                 <label className="block text-[var(--text-secondary)] font-medium mb-1">Model</label>
-                <select
+                <input
+                  type="text"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
+                  required
+                  maxLength={80}
+                  list="rider-vehicle-model-options"
                   className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)]"
-                >
-                  {(BRAND_MODELS[brand] || []).map((m) => (
-                    <option key={m.name} value={m.name}>
-                      {m.name}
+                />
+                <datalist id="rider-vehicle-model-options">
+                  {modelOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
                     </option>
                   ))}
-                </select>
+                </datalist>
               </div>
               <div>
                 <label className="block text-[var(--text-secondary)] font-medium mb-1">
@@ -558,8 +655,10 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                 <input
                   type="text"
                   required
+                  minLength={4}
                   value={regNumber}
                   onChange={(e) => setRegNumber(e.target.value)}
+                  maxLength={24}
                   className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
                 />
               </div>
@@ -567,6 +666,9 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                 <label className="block text-[var(--text-secondary)] font-medium mb-1">Year</label>
                 <input
                   type="number"
+                  required
+                  min={1980}
+                  max={2030}
                   value={year}
                   onChange={(e) => setYear(Number(e.target.value))}
                   className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
@@ -576,6 +678,8 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                 <label className="block text-[var(--text-secondary)] font-medium mb-1">Odometer (km)</label>
                 <input
                   type="number"
+                  required
+                  min={0}
                   value={odometer}
                   onChange={(e) => setOdometer(Number(e.target.value))}
                   className="w-full h-11 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[var(--text-primary)] font-mono-num"
@@ -586,7 +690,7 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                   type="submit"
                   className="w-full h-11 rounded-xl bg-[var(--success)] text-xs font-bold text-white"
                 >
-                  Save Vehicle
+                  {editingVehicleId ? 'Save Changes' : 'Save Vehicle'}
                 </button>
               </div>
             </form>
@@ -625,16 +729,24 @@ export const RiderVehiclesAndHistory: React.FC<{ onBookService: () => void }> = 
                       Set Primary
                     </button>
                   )}
-                  {vehicles.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => deleteVehicle(v.id)}
-                      aria-label="Delete vehicle"
-                      className="h-9 w-9 flex items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--danger)]"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => startEditVehicle(v)}
+                    aria-label={`Edit ${v.brand} ${v.model}`}
+                    className="h-9 w-9 flex items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--primary)]"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteVehicle(v.id)}
+                    disabled={vehicles.length <= 1}
+                    title={vehicles.length <= 1 ? 'At least one vehicle must remain registered' : 'Delete vehicle'}
+                    aria-label={`Delete ${v.brand} ${v.model}`}
+                    className="h-9 w-9 flex items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--danger)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             ))}
